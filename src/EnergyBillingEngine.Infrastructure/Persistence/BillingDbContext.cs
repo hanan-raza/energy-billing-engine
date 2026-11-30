@@ -32,7 +32,11 @@ public sealed class BillingDbContext(DbContextOptions<BillingDbContext> options)
         }
     }
 
-    /// <summary>Applies the <c>IEntityTypeConfiguration</c> classes of this assembly.</summary>
-    protected override void OnModelCreating(ModelBuilder modelBuilder) =>
+    /// <summary>Applies the <c>IEntityTypeConfiguration</c> classes of this assembly and adds the invoice number sequence.</summary>
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BillingDbContext).Assembly);
+        modelBuilder.HasSequence<long>(EfBillingStore.InvoiceNumberSequence);
+    }
 }

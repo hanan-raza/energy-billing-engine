@@ -32,9 +32,11 @@ public abstract class DatabaseFixture : IAsyncLifetime
 
     public DatabaseProvider Provider { get; }
 
+    public string ConnectionString => _container.GetConnectionString();
+
     public BillingDbContext CreateContext() => new(
         new DbContextOptionsBuilder<BillingDbContext>()
-            .UseBillingStore(Provider, _container.GetConnectionString())
+            .UseBillingStore(Provider, ConnectionString)
             .Options);
 
     public async Task InitializeAsync()

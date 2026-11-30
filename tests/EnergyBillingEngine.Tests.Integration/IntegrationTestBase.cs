@@ -15,6 +15,9 @@ public abstract class IntegrationTestBase(DatabaseFixture database)
 {
     protected DatabaseProvider Provider => database.Provider;
 
+    /// <summary>Connection string of the test container, for code that registers its own services.</summary>
+    protected string ConnectionString => database.ConnectionString;
+
     /// <summary>A fresh context with an empty change tracker, so reads really come from the database.</summary>
     protected BillingDbContext NewContext() => database.CreateContext();
 

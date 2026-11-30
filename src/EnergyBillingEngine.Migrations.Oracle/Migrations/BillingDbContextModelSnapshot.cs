@@ -23,6 +23,8 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
 
             OracleModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.HasSequence("InvoiceNumbers");
+
             modelBuilder.Entity("EnergyBillingEngine.Domain.Contract", b =>
                 {
                     b.Property<Guid>("Id")

@@ -1,3 +1,5 @@
+using EnergyBillingEngine.Application.Billing;
+using EnergyBillingEngine.Infrastructure.MeterData;
 using EnergyBillingEngine.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -8,7 +10,7 @@ namespace EnergyBillingEngine.Infrastructure;
 /// <summary>Service registration for the infrastructure layer.</summary>
 public static class DependencyInjection
 {
-    /// <summary>Registers the <see cref="BillingDbContext"/> on the given database.</summary>
+    /// <summary>Registers the <see cref="BillingDbContext"/> on the given database and the billing store on top of it.</summary>
     /// <exception cref="ArgumentException"><paramref name="connectionString"/> is empty.</exception>
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services, DatabaseProvider provider, string connectionString)
@@ -16,6 +18,18 @@ public static class DependencyInjection
         ArgumentException.ThrowIfNullOrWhiteSpace(connectionString);
 
         services.AddDbContext<BillingDbContext>(options => options.UseBillingStore(provider, connectionString));
+        services.AddScoped<IBillingStore, EfBillingStore>();
+        return services;
+    }
+
+    /// <summary>Registers the HTTP client for the 15-minute values of meter-data-service.</summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="baseAddress">Root URL of meter-data-service, e.g. <c>http://localhost:5227/</c>.</param>
+    public static IServiceCollection AddMeterDataService(this IServiceCollection services, Uri baseAddress)
+    {
+        ArgumentNullException.ThrowIfNull(baseAddress);
+
+        services.AddHttpClient<IMeterDataSource, MeterDataServiceClient>(http => http.BaseAddress = baseAddress);
         return services;
     }
 

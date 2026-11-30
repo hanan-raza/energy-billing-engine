@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\EnergyBillingEngine.Infrastructure\EnergyBillingEngine.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\EnergyBillingEngine.Migrations.SqlServer\EnergyBillingEngine.Migrations.SqlServer.csproj" />
     <ProjectReference Include="..\..\src\EnergyBillingEngine.Migrations.Oracle\EnergyBillingEngine.Migrations.Oracle.csproj" />
+    <ProjectReference Include="..\..\src\EnergyBillingEngine.Application\EnergyBillingEngine.Application.csproj" />
   </ItemGroup>
 
 </Project>
