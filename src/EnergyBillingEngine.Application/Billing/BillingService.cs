@@ -34,44 +34,60 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
         }
 
         var parts = BusinessRule(() => PeriodSplitter.Split(period, contract.TariffHistory));
-        var energy = request.Consumption switch
+        var (energy, consumption) = request.Consumption switch
         {
-            MeterReadings readings => EnergyFromReadings(readings, parts),
+            MeterReadings readings => EnergyFromReadings(readings, period, parts),
             IntervalData => EnergyFromIntervals(
                 await meterData.GetQuarterHoursAsync(contract.MarketLocationId, period, cancellationToken), period, parts),
             _ => throw new ArgumentException($"Unknown consumption basis {request.Consumption?.GetType().Name}.", nameof(request)),
         };
-        var consumption = energy.Sum(e => e.Kwh);
         var rates = await store.GetLeviesAsync(period, cancellationToken);
-        var levies = BusinessRule(() => LevyCalculator.Calculate(period, consumption, rates));
+        var levies = BusinessRule(() => LevyCalculator.Calculate(period, consumption.Result, rates));
 
         var invoice = new Invoice(await store.NextInvoiceNumberAsync(cancellationToken), contract, period);
         foreach (var part in parts)
         {
             var tariff = part.Tariff;
-            var perDay = new Money(tariff.BasePricePerYear.Amount / BasePriceDaysPerYear, tariff.Currency)
-                .Round(Precision.PriceDecimals, MidpointRounding.AwayFromZero);
-            invoice.AddLine(InvoiceLineType.BasePrice, $"Base price {tariff.Name}, {Days(part.Period)}", part.Days, "days", perDay);
+            var perDay = BasePricePerDay(tariff);
+            invoice.AddLine(
+                InvoiceLineType.BasePrice, $"Base price {tariff.Name}, {Days(part.Period)}", part.Days, "days", new Money(perDay.Result, tariff.Currency),
+                CalculationNode.Input($"Days {Days(part.Period)}", part.Days, "days"), perDay);
 
             foreach (var line in energy.Where(e => e.Part == part))
             {
-                invoice.AddLine(InvoiceLineType.Energy, $"{line.Label} {tariff.Name}, {Days(part.Period)}", line.Kwh, "kWh", line.Price);
+                invoice.AddLine(
+                    InvoiceLineType.Energy, $"{line.Label} {tariff.Name}, {Days(part.Period)}", line.Quantity.Result, "kWh", line.Price,
+                    line.Quantity, CalculationNode.Input($"{line.Label.Replace("Energy", "Energy price", StringComparison.Ordinal)}, {tariff.Name}", line.Price.Amount, $"{line.Price.Currency}/kWh"));
             }
         }
 
         foreach (var levy in levies)
         {
-            invoice.AddLine(InvoiceLineType.Levy, $"{LevyName(levy.Type)}, {Days(levy.Period)}", levy.QuantityKwh, "kWh", levy.RatePerKwh);
+            var name = LevyName(levy.Type);
+            invoice.AddLine(
+                InvoiceLineType.Levy, $"{name}, {Days(levy.Period)}", levy.QuantityKwh, "kWh", levy.RatePerKwh,
+                ShareOf(consumption, period, levy.Period),
+                CalculationNode.Input($"{name} rate", levy.RatePerKwh.Amount, $"{levy.RatePerKwh.Currency}/kWh"));
         }
 
         invoice.ApplyVat(contract.VatRate);
         await store.AddInvoiceAsync(invoice, cancellationToken);
 
-        LogBilled(invoice.InvoiceNumber, contract.ContractNumber, period.Start, period.End, consumption, invoice.GrossTotal.Amount, invoice.Currency);
+        LogBilled(invoice.InvoiceNumber, contract.ContractNumber, period.Start, period.End, consumption.Result, invoice.GrossTotal.Amount, invoice.Currency);
         return invoice;
     }
 
-    private static List<EnergyLine> EnergyFromReadings(MeterReadings readings, IReadOnlyList<TariffPeriod> parts)
+    private static CalculationNode BasePricePerDay(Tariff tariff)
+    {
+        var yearly = CalculationNode.Input($"Base price per year, {tariff.Name}", tariff.BasePricePerYear.Amount, $"{tariff.Currency}/year");
+        var days = CalculationNode.Input("Days per year", BasePriceDaysPerYear, "days");
+        var perDay = decimal.Round(tariff.BasePricePerYear.Amount / BasePriceDaysPerYear, Precision.PriceDecimals, MidpointRounding.AwayFromZero);
+        return CalculationNode.Computed(
+            $"Base price per day, {tariff.Name}", perDay, $"{tariff.Currency}/day",
+            $"{yearly.Label} ÷ {days.Label}, rounded half away from zero to {Precision.PriceDecimals} decimals", yearly, days);
+    }
+
+    private static (List<EnergyLine> Lines, CalculationNode Consumption) EnergyFromReadings(MeterReadings readings, BillingPeriod period, IReadOnlyList<TariffPeriod> parts)
     {
         var consumption = readings.EndReadingKwh - readings.StartReadingKwh;
         if (consumption < 0)
@@ -85,11 +101,18 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
             throw new BillingException($"Tariff {banded.Tariff.Name} has time-of-use bands; a single reading pair cannot tell when energy was used. Bill it with interval data.");
         }
 
-        var shares = BusinessRule(() => ProRata.Distribute(consumption, [.. parts.Select(p => p.Days)], Precision.QuantityDecimals));
-        return [.. parts.Select((part, i) => new EnergyLine(part, "Energy", shares[i], part.Tariff.EnergyPricePerKwh))];
+        var total = CalculationNode.Computed(
+            $"Consumption {Days(period)}", consumption, "kWh", "End reading − Start reading",
+            CalculationNode.Input($"Start reading {period.Start:yyyy-MM-dd} 00:00", readings.StartReadingKwh, "kWh"),
+            CalculationNode.Input($"End reading {period.End:yyyy-MM-dd} 24:00", readings.EndReadingKwh, "kWh"));
+
+        // One reading pair says nothing about when the energy was used, so each tariff part gets its share by days.
+        var lines = parts.Select(part => new EnergyLine(part, "Energy", BusinessRule(() => ShareOf(total, period, part.Period)), part.Tariff.EnergyPricePerKwh));
+        return ([.. lines], total);
     }
 
-    private static List<EnergyLine> EnergyFromIntervals(IReadOnlyList<QuarterHourValue> values, BillingPeriod period, IReadOnlyList<TariffPeriod> parts)
+    private static (List<EnergyLine> Lines, CalculationNode Consumption) EnergyFromIntervals(
+        IReadOnlyList<QuarterHourValue> values, BillingPeriod period, IReadOnlyList<TariffPeriod> parts)
     {
         EnsureComplete(values, period);
 
@@ -101,18 +124,71 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
             // Bands are in German wall-clock time; on the 25-hour day both 02:00 hours get the night price.
             var byBand = inPart
                 .GroupBy(v => BandAt(part.Tariff, v.Start))
-                .Select(g => (Band: g.Key, Kwh: g.Sum(v => v.EnergyKwh)))
+                .Select(g => (Band: g.Key, Count: g.Count(), Kwh: g.Sum(v => v.EnergyKwh)))
                 .ToList();
 
-            foreach (var (band, kwh) in byBand.OrderBy(b => b.Band is null ? -1 : part.Tariff.TimeOfUseBands.ToList().IndexOf(b.Band)))
+            foreach (var (band, count, kwh) in byBand.OrderBy(b => b.Band is null ? -1 : part.Tariff.TimeOfUseBands.ToList().IndexOf(b.Band)))
             {
+                var where = band is not null
+                    ? $" from {band.From:HH\\:mm} to {band.To:HH\\:mm}"
+                    : part.Tariff.TimeOfUseBands.Count > 0 ? " outside the time-of-use bands" : string.Empty;
+
+                // The quarter hours themselves stay in meter-data-service, with their status and substitution details.
+                var quantity = new CalculationNode(
+                    $"Consumption{(band is null ? string.Empty : " " + band.Name)}, {Days(part.Period)}", kwh, "kWh",
+                    $"Sum of {count} quarter-hour values from meter-data-service{where}");
                 lines.Add(band is null
-                    ? new EnergyLine(part, "Energy", kwh, part.Tariff.EnergyPricePerKwh)
-                    : new EnergyLine(part, $"Energy {band.Name}", kwh, band.EnergyPricePerKwh));
+                    ? new EnergyLine(part, "Energy", quantity, part.Tariff.EnergyPricePerKwh)
+                    : new EnergyLine(part, $"Energy {band.Name}", quantity, band.EnergyPricePerKwh));
             }
         }
 
-        return lines;
+        var total = CalculationNode.Computed(
+            $"Consumption {Days(period)}", lines.Sum(l => l.Quantity.Result), "kWh", "Sum of the energy quantities",
+            [.. lines.Select(l => l.Quantity)]);
+        return (lines, total);
+    }
+
+    /// <summary>
+    /// The share of <paramref name="total"/> that falls on <paramref name="days"/>, by days, with the same cumulative
+    /// rounding as <see cref="ProRata"/>: the running total through the last day minus the running total before the first.
+    /// </summary>
+    private static CalculationNode ShareOf(CalculationNode total, BillingPeriod period, BillingPeriod days)
+    {
+        if (days == period)
+        {
+            return total;
+        }
+
+        var before = days.Start.DayNumber - period.Start.DayNumber;
+        var after = period.End.DayNumber - days.End.DayNumber;
+        var running = ProRata.Cumulative(total.Result, [before, days.Days, after], Precision.QuantityDecimals);
+        var periodDays = CalculationNode.Input($"Days {Days(period)}", period.Days, "days");
+
+        CalculationNode Through(DateOnly lastDay, int dayCount, decimal value)
+        {
+            // The running total through the last day of the period is the total itself.
+            if (lastDay == period.End)
+            {
+                return total;
+            }
+
+            var dayNode = CalculationNode.Input($"Days {period.Start:yyyy-MM-dd} to {lastDay:yyyy-MM-dd}", dayCount, "days");
+            return CalculationNode.Computed(
+                $"Consumption {period.Start:yyyy-MM-dd} to {lastDay:yyyy-MM-dd}", value, "kWh",
+                $"{total.Label} × {dayNode.Label} ÷ {periodDays.Label}, rounded half away from zero to {Precision.QuantityDecimals} decimals",
+                total, dayNode, periodDays);
+        }
+
+        var through = Through(days.End, before + days.Days, running[1]);
+        if (before == 0)
+        {
+            return through;
+        }
+
+        var prior = Through(days.Start.AddDays(-1), before, running[0]);
+        return CalculationNode.Computed(
+            $"Consumption {Days(days)}", running[1] - running[0], "kWh", $"{through.Label} − {prior.Label}", through, prior);
     }
 
     // An invoice on incomplete data would undercharge silently; meter-data-service fills gaps with substitute values,
@@ -193,5 +269,5 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
         Message = "Billed invoice {InvoiceNumber} for contract {ContractNumber}, {PeriodStart} to {PeriodEnd}: {ConsumptionKwh} kWh, {GrossTotal} {Currency} gross")]
     private partial void LogBilled(string invoiceNumber, string contractNumber, DateOnly periodStart, DateOnly periodEnd, decimal consumptionKwh, decimal grossTotal, string currency);
 
-    private sealed record EnergyLine(TariffPeriod Part, string Label, decimal Kwh, Money Price);
+    private sealed record EnergyLine(TariffPeriod Part, string Label, CalculationNode Quantity, Money Price);
 }

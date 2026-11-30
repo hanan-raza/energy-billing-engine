@@ -51,6 +51,9 @@ public abstract class BillingServiceTests(DatabaseFixture database) : Integratio
             InvoiceLineType.BasePrice, InvoiceLineType.Energy, InvoiceLineType.BasePrice, InvoiceLineType.Energy,
             InvoiceLineType.Levy, InvoiceLineType.Levy, InvoiceLineType.Vat,
         ]);
+
+        // The calculation trees come back from the JSON column exactly as they were built.
+        saved.Explain().ShouldBe(invoice.Explain());
     }
 
     [Fact]
