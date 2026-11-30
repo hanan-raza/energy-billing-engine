@@ -130,6 +130,35 @@ public abstract class PersistenceRoundTripTests(DatabaseFixture database) : Inte
     }
 
     [Fact]
+    public async Task A_calculation_tree_longer_than_4000_characters_survives()
+    {
+        // Oracle would store unbounded text as NVARCHAR2(2000) by default; the column is an NCLOB instead.
+        var tariff = new Tariff("Fixed", Money.Eur(120m), Money.Eur(0.30m));
+        var customer = new Customer(UniqueKey("K-"), "Erika Mustermann");
+        var contract = customer.SignContract(UniqueKey("V-"), "51238696781", tariff, new DateOnly(2026, 1, 1));
+        var invoice = new Invoice(UniqueKey("R-"), contract, BillingPeriod.Month(2026, 1));
+
+        // About 145 characters of JSON per day, so the line's tree is roughly 4,600 characters.
+        var days = Enumerable.Range(1, 31)
+            .Select(d => CalculationNode.Input($"Consumption on 2026-01-{d:D2}, sum of the quarter hours from meter-data-service, OBIS 1-0:1.29.0", 10m, "kWh"))
+            .ToArray();
+        var quantity = CalculationNode.Computed("Consumption January", 310m, "kWh", "Sum of the daily consumption × ÷ äöü", days);
+        invoice.AddLine(InvoiceLineType.Energy, "Energy", 310m, "kWh", Money.Eur(0.30m), quantity);
+        invoice.ApplyVat(VatRate.Standard);
+
+        await using (var write = NewContext())
+        {
+            write.AddRange(tariff, customer, invoice);
+            await write.SaveChangesAsync();
+        }
+
+        await using var read = NewContext();
+        var loaded = await read.Invoices.Include(i => i.Lines).SingleAsync(i => i.Id == invoice.Id);
+        loaded.Lines[0].Calculation.ShouldBe(invoice.Lines[0].Calculation);
+        loaded.Lines[0].Calculation!.Inputs[0].Inputs.Count.ShouldBe(31);
+    }
+
+    [Fact]
     public async Task The_largest_price_the_columns_allow_survives()
     {
         // decimal(18,6): 12 integer digits and 6 decimals, the edge of what the domain accepts.

@@ -9,7 +9,9 @@ public sealed class InvoiceLine
     /// <summary>Maximum length of <see cref="Unit"/>.</summary>
     public const int UnitMaxLength = 10;
 
-    internal InvoiceLine(int position, InvoiceLineType type, string description, decimal quantity, string unit, Money unitPrice)
+    internal InvoiceLine(
+        int position, InvoiceLineType type, string description, decimal quantity, string unit, Money unitPrice,
+        CalculationNode? quantityTrace = null, CalculationNode? unitPriceTrace = null)
     {
         Position = position;
         ArgumentNullException.ThrowIfNull(unitPrice);
@@ -30,6 +32,30 @@ public sealed class InvoiceLine
         // The line amount is what the customer sees and what the totals add up; it is rounded here,
         // once, so the sum of the printed lines always equals the printed total.
         Amount = unitPrice.Multiply(quantity).RoundToCents();
+
+        var quantityNode = quantityTrace ?? CalculationNode.Input("Quantity", quantity, Unit);
+        var priceNode = unitPriceTrace ?? CalculationNode.Input("Unit price", unitPrice.Amount, $"{unitPrice.Currency}/{Unit}");
+        EnsureExplains(quantityNode, quantity, nameof(quantityTrace));
+        EnsureExplains(priceNode, unitPrice.Amount, nameof(unitPriceTrace));
+        Calculation = CalculationNode.Computed(
+            Description, Amount.Amount, Amount.Currency,
+            $"{quantityNode.Label} × {priceNode.Label}, rounded half away from zero to cents",
+            quantityNode, priceNode);
+    }
+
+    /// <summary>
+    /// How <see cref="Amount"/> was calculated, down to the prices, readings and days it started from.
+    /// <c>null</c> only for lines saved before calculation trees existed.
+    /// </summary>
+    public CalculationNode? Calculation { get; private set; }
+
+    // An explanation that does not end in the billed number would be worse than none.
+    private static void EnsureExplains(CalculationNode trace, decimal value, string parameterName)
+    {
+        if (trace.Result != value)
+        {
+            throw new ArgumentException($"The calculation '{trace.Label}' gives {trace.Result}, but the line uses {value}.", parameterName);
+        }
     }
 
     private InvoiceLine()

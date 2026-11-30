@@ -15,6 +15,17 @@ public static class ProRata
     /// <exception cref="ArgumentException">There are no weights, a weight is negative, all weights are zero, or <paramref name="total"/> has more than <paramref name="decimals"/> places.</exception>
     public static IReadOnlyList<decimal> Distribute(decimal total, IReadOnlyList<int> weights, int decimals)
     {
+        var cumulative = Cumulative(total, weights, decimals);
+        return [.. cumulative.Select((running, i) => running - (i == 0 ? 0m : cumulative[i - 1]))];
+    }
+
+    /// <summary>
+    /// The rounded running totals behind <see cref="Distribute"/>: entry <c>i</c> is <paramref name="total"/> ×
+    /// (weights 0..i) / (all weights), rounded half away from zero. The last entry is <paramref name="total"/> itself.
+    /// </summary>
+    /// <exception cref="ArgumentException">As for <see cref="Distribute"/>.</exception>
+    public static IReadOnlyList<decimal> Cumulative(decimal total, IReadOnlyList<int> weights, int decimals)
+    {
         ArgumentNullException.ThrowIfNull(weights);
         if (weights.Count == 0)
         {
@@ -37,17 +48,14 @@ public static class ProRata
             throw new ArgumentException($"The total {total} has more than {decimals} decimal places.", nameof(total));
         }
 
-        var shares = new decimal[weights.Count];
+        var cumulative = new decimal[weights.Count];
         long running = 0;
-        var previous = 0m;
         for (var i = 0; i < weights.Count; i++)
         {
             running += weights[i];
-            var cumulative = decimal.Round(total * running / sum, decimals, MidpointRounding.AwayFromZero);
-            shares[i] = cumulative - previous;
-            previous = cumulative;
+            cumulative[i] = decimal.Round(total * running / sum, decimals, MidpointRounding.AwayFromZero);
         }
 
-        return shares;
+        return cumulative;
     }
 }

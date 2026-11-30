@@ -1,4 +1,5 @@
 using EnergyBillingEngine.Domain;
+using EnergyBillingEngine.Infrastructure.Persistence.Conversions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -20,5 +21,11 @@ internal sealed class InvoiceLineConfiguration : IEntityTypeConfiguration<Invoic
 
         builder.MapMoney(l => l.UnitPrice, "UnitPrice", Precision.PriceDecimals);
         builder.MapMoney(l => l.Amount, "Amount", Precision.AmountDecimals);
+
+        // Unbounded Unicode text: nvarchar(max) on SQL Server, NCLOB on Oracle. Nullable only for lines saved
+        // before calculation trees existed.
+        builder.Property(l => l.Calculation)
+            .HasConversion(node => CalculationJson.Serialize(node!), json => CalculationJson.Deserialize(json))
+            .HasColumnName("CalculationJson");
     }
 }

@@ -158,6 +158,12 @@ public sealed class SqlServerBillingModelTests() : BillingModelTests(DatabasePro
     protected override string DateType => "date";
 
     protected override string VariableTextPrefix => "varchar(";
+
+    [Fact]
+    public void Calculation_trees_have_unbounded_text()
+    {
+        Column("InvoiceLines", "CalculationJson").ShouldBe("nvarchar(max)");
+    }
 }
 
 public sealed class OracleBillingModelTests() : BillingModelTests(DatabaseProvider.Oracle, "User Id=model;Password=model;Data Source=model-only")
@@ -169,6 +175,13 @@ public sealed class OracleBillingModelTests() : BillingModelTests(DatabaseProvid
     protected override string DateType => "DATE";
 
     protected override string VariableTextPrefix => "VARCHAR2(";
+
+    // Oracle would map unbounded text to NVARCHAR2(2000); longer trees would fail the insert.
+    [Fact]
+    public void Calculation_trees_are_character_lobs()
+    {
+        Column("InvoiceLines", "CalculationJson").ShouldBe("NCLOB");
+    }
 
     // Oracle has no TIME type; a time of day is an interval since midnight.
     [Theory]

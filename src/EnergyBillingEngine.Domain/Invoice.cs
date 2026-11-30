@@ -79,16 +79,50 @@ public sealed class Invoice
     public bool IsComplete => _lines.Any(l => l.Type == InvoiceLineType.Vat);
 
     /// <summary>Adds a net line; its amount is <paramref name="quantity"/> × <paramref name="unitPrice"/>, rounded to cents.</summary>
-    /// <exception cref="ArgumentException">The line is a VAT line, the price is in another currency, or a value is invalid.</exception>
+    /// <param name="type">What the line charges for.</param>
+    /// <param name="description">Text printed on the invoice; also the label of the line's calculation.</param>
+    /// <param name="quantity">Billed quantity.</param>
+    /// <param name="unit">Unit of the quantity.</param>
+    /// <param name="unitPrice">Net price per unit.</param>
+    /// <param name="quantityTrace">How the quantity was derived; must result in <paramref name="quantity"/>. A plain input if omitted.</param>
+    /// <param name="unitPriceTrace">How the unit price was derived; must result in its amount. A plain input if omitted.</param>
+    /// <exception cref="ArgumentException">The line is a VAT line, the price is in another currency, a trace does not match, or a value is invalid.</exception>
     /// <exception cref="InvalidOperationException">VAT has already been applied.</exception>
-    public InvoiceLine AddLine(InvoiceLineType type, string description, decimal quantity, string unit, Money unitPrice)
+    public InvoiceLine AddLine(
+        InvoiceLineType type, string description, decimal quantity, string unit, Money unitPrice,
+        CalculationNode? quantityTrace = null, CalculationNode? unitPriceTrace = null)
     {
         if (type == InvoiceLineType.Vat)
         {
             throw new ArgumentException("VAT is added with ApplyVat, which computes it from the net total.", nameof(type));
         }
 
-        return Add(type, description, quantity, unit, unitPrice);
+        return Add(type, description, quantity, unit, unitPrice, quantityTrace, unitPriceTrace);
+    }
+
+    /// <summary>
+    /// The calculation tree of the whole invoice: gross total = net total + VAT, the net total from every net line,
+    /// each line down to the prices, readings and days it started from.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The invoice has no VAT yet, or a line was saved before calculation trees existed.</exception>
+    public CalculationNode Explain()
+    {
+        if (!IsComplete)
+        {
+            throw new InvalidOperationException($"Invoice {InvoiceNumber} has no VAT line yet; only a complete invoice can be explained.");
+        }
+
+        if (_lines.Any(l => l.Calculation is null))
+        {
+            throw new InvalidOperationException($"Invoice {InvoiceNumber} was created before calculation trees were recorded.");
+        }
+
+        var lines = Lines;
+        var net = CalculationNode.Computed(
+            "Net total", NetTotal.Amount, Currency, "Sum of the net line amounts",
+            [.. lines.Where(l => l.Type != InvoiceLineType.Vat).Select(l => l.Calculation!)]);
+        var vat = lines.Single(l => l.Type == InvoiceLineType.Vat).Calculation!;
+        return CalculationNode.Computed($"Invoice {InvoiceNumber}, gross total", GrossTotal.Amount, Currency, "Net total + VAT", net, vat);
     }
 
     /// <summary>
@@ -100,7 +134,15 @@ public sealed class Invoice
     {
         ArgumentNullException.ThrowIfNull(rate);
         var vat = VatEngine.Calculate(_lines.Select(l => l.Amount), rate, Currency);
-        var line = Add(InvoiceLineType.Vat, $"VAT {rate}", vat.Net.Amount, Currency, new Money(rate.Percent / 100m, Currency));
+
+        // The net line amounts are referenced by position, not copied with their whole trees; Explain shows those.
+        var netTrace = CalculationNode.Computed(
+            "Net total", vat.Net.Amount, Currency, "Sum of the net line amounts",
+            [.. Lines.Select(l => CalculationNode.Input($"Line {l.Position}: {l.Description}", l.Amount.Amount, Currency))]);
+        var rateTrace = CalculationNode.Computed(
+            $"VAT rate {rate}", rate.Percent / 100m, "factor", "VAT rate in percent ÷ 100",
+            CalculationNode.Input("VAT rate in percent", rate.Percent, "%"));
+        var line = Add(InvoiceLineType.Vat, $"VAT {rate}", vat.Net.Amount, Currency, new Money(rate.Percent / 100m, Currency), netTrace, rateTrace);
 
         // Same multiplication and rounding as VatEngine; checked so the two can never drift apart.
         if (line.Amount != vat.Vat)
@@ -111,7 +153,9 @@ public sealed class Invoice
         return line;
     }
 
-    private InvoiceLine Add(InvoiceLineType type, string description, decimal quantity, string unit, Money unitPrice)
+    private InvoiceLine Add(
+        InvoiceLineType type, string description, decimal quantity, string unit, Money unitPrice,
+        CalculationNode? quantityTrace, CalculationNode? unitPriceTrace)
     {
         ArgumentNullException.ThrowIfNull(unitPrice);
         if (IsComplete)
@@ -124,7 +168,7 @@ public sealed class Invoice
             throw new ArgumentException($"The invoice is in {Currency}, the price in {unitPrice.Currency}.", nameof(unitPrice));
         }
 
-        var line = new InvoiceLine(_lines.Count + 1, type, description, quantity, unit, unitPrice);
+        var line = new InvoiceLine(_lines.Count + 1, type, description, quantity, unit, unitPrice, quantityTrace, unitPriceTrace);
         _lines.Add(line);
         return line;
     }

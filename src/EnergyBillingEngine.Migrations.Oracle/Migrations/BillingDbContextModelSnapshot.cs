@@ -176,6 +176,10 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("RAW(16)");
 
+                    b.Property<string>("Calculation")
+                        .HasColumnType("NCLOB")
+                        .HasColumnName("CalculationJson");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(200)

@@ -176,6 +176,10 @@ namespace EnergyBillingEngine.Migrations.SqlServer.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<string>("Calculation")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("CalculationJson");
+
                     b.Property<string>("Description")
                         .IsRequired()
                         .HasMaxLength(200)

@@ -1,3 +1,4 @@
+using EnergyBillingEngine.Domain;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
@@ -20,6 +21,13 @@ internal static class OracleConversions
             .HaveConversion<TimeOnlyAsIntervalConverter>()
             .HaveColumnType("INTERVAL DAY(0) TO SECOND(0)");
     }
+
+    /// <summary>
+    /// Oracle maps unbounded text to NVARCHAR2(2000), and a longer value fails the insert (ORA-12899).
+    /// Calculation trees easily pass 2000 characters, so they get a character LOB.
+    /// </summary>
+    public static void ApplyColumnTypes(ModelBuilder model) =>
+        model.Entity<InvoiceLine>().Property(l => l.Calculation).HasColumnType("NCLOB");
 
     // Oracle DATE always carries a time; midnight is the day itself.
     private sealed class DateOnlyAsDateConverter() : ValueConverter<DateOnly, DateTime>(

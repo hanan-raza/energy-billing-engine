@@ -38,5 +38,10 @@ public sealed class BillingDbContext(DbContextOptions<BillingDbContext> options)
         ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(BillingDbContext).Assembly);
         modelBuilder.HasSequence<long>(EfBillingStore.InvoiceNumberSequence);
+
+        if (Database.IsOracle())
+        {
+            OracleConversions.ApplyColumnTypes(modelBuilder);
+        }
     }
 }
