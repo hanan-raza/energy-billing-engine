@@ -23,6 +23,9 @@ internal sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
         });
 
         builder.Ignore(i => i.NetTotal);
+        builder.Ignore(i => i.VatTotal);
+        builder.Ignore(i => i.GrossTotal);
+        builder.Ignore(i => i.IsComplete);
 
         builder.HasOne(i => i.Contract)
             .WithMany()

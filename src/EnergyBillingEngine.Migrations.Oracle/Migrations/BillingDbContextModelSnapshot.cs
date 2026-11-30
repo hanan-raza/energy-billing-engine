@@ -73,6 +73,31 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                     b.ToTable("Contracts", (string)null);
                 });
 
+            modelBuilder.Entity("EnergyBillingEngine.Domain.ContractTariffChange", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("RAW(16)");
+
+                    b.Property<Guid>("ContractId")
+                        .HasColumnType("RAW(16)");
+
+                    b.Property<DateTime>("EffectiveFrom")
+                        .HasColumnType("DATE");
+
+                    b.Property<Guid>("TariffId")
+                        .HasColumnType("RAW(16)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TariffId");
+
+                    b.HasIndex("ContractId", "EffectiveFrom")
+                        .IsUnique();
+
+                    b.ToTable("ContractTariffChanges", (string)null);
+                });
+
             modelBuilder.Entity("EnergyBillingEngine.Domain.Customer", b =>
                 {
                     b.Property<Guid>("Id")
@@ -378,6 +403,23 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                     b.Navigation("Tariff");
                 });
 
+            modelBuilder.Entity("EnergyBillingEngine.Domain.ContractTariffChange", b =>
+                {
+                    b.HasOne("EnergyBillingEngine.Domain.Contract", null)
+                        .WithMany("TariffChanges")
+                        .HasForeignKey("ContractId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("EnergyBillingEngine.Domain.Tariff", "Tariff")
+                        .WithMany()
+                        .HasForeignKey("TariffId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Tariff");
+                });
+
             modelBuilder.Entity("EnergyBillingEngine.Domain.Invoice", b =>
                 {
                     b.HasOne("EnergyBillingEngine.Domain.Contract", "Contract")
@@ -405,6 +447,11 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                         .HasForeignKey("TariffId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("EnergyBillingEngine.Domain.Contract", b =>
+                {
+                    b.Navigation("TariffChanges");
                 });
 
             modelBuilder.Entity("EnergyBillingEngine.Domain.Customer", b =>

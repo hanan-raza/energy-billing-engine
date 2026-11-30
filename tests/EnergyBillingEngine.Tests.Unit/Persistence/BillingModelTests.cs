@@ -108,6 +108,7 @@ public abstract class BillingModelTests : IDisposable
     [InlineData("Invoices", "PeriodStart")]
     [InlineData("Invoices", "PeriodEnd")]
     [InlineData("Levies", "ValidFrom")]
+    [InlineData("ContractTariffChanges", "EffectiveFrom")]
     public void Contract_and_billing_days_are_dates_not_instants_or_text(string table, string column)
     {
         Column(table, column).ShouldBe(DateType);

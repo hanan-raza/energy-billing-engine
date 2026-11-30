@@ -28,6 +28,15 @@ internal sealed class ContractConfiguration : IEntityTypeConfiguration<Contract>
         // "Which contract supplies this MaLo on day X" is the lookup of every billing run.
         builder.HasIndex(c => new { c.MarketLocationId, c.StartDate });
 
+        // The changes belong to the contract and go with it.
+        builder.HasMany(c => c.TariffChanges)
+            .WithOne()
+            .HasForeignKey("ContractId")
+            .IsRequired()
+            .OnDelete(DeleteBehavior.Cascade);
+
+        builder.Ignore(c => c.TariffHistory);
+
         builder.HasOne(c => c.Tariff)
             .WithMany()
             .HasForeignKey(c => c.TariffId)

@@ -35,6 +35,15 @@ public sealed record BillingPeriod
     /// <summary>True if <paramref name="day"/> lies within the period.</summary>
     public bool Contains(DateOnly day) => day >= Start && day <= End;
 
+    /// <summary>The days that lie in both periods, or <c>null</c> if they do not overlap.</summary>
+    public BillingPeriod? Intersect(BillingPeriod other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        var start = Start > other.Start ? Start : other.Start;
+        var end = End < other.End ? End : other.End;
+        return start <= end ? new BillingPeriod(start, end) : null;
+    }
+
     /// <summary>One calendar month, e.g. <c>Month(2026, 2)</c> is 1–28 February 2026.</summary>
     public static BillingPeriod Month(int year, int month)
     {

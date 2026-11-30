@@ -56,4 +56,21 @@ public sealed class BillingPeriodTests
     {
         BillingPeriod.Month(2026, 3).Contains(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture)).ShouldBe(expected);
     }
+
+    [Fact]
+    public void Intersect_returns_the_shared_days()
+    {
+        var march = BillingPeriod.Month(2026, 3);
+
+        march.Intersect(new BillingPeriod(new DateOnly(2026, 3, 10), new DateOnly(2026, 4, 30)))
+            .ShouldBe(new BillingPeriod(new DateOnly(2026, 3, 10), new DateOnly(2026, 3, 31)));
+        march.Intersect(BillingPeriod.Year(2026)).ShouldBe(march);
+        march.Intersect(new BillingPeriod(new DateOnly(2026, 3, 31), new DateOnly(2026, 3, 31)))!.Days.ShouldBe(1);
+    }
+
+    [Fact]
+    public void Intersect_of_periods_that_do_not_touch_is_null()
+    {
+        BillingPeriod.Month(2026, 3).Intersect(BillingPeriod.Month(2026, 4)).ShouldBeNull();
+    }
 }
