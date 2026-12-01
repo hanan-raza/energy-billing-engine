@@ -8,7 +8,7 @@ namespace EnergyBillingEngine.Api.Controllers;
 /// <summary>Creates and reads invoices (Rechnungen).</summary>
 [ApiController]
 [Route("api/billing/invoices")]
-public sealed class InvoicesController(BillingService billing, IBillingStore store) : ControllerBase
+public sealed class InvoicesController(BillingService billing, IBillingStore store, IInvoicePdfRenderer pdf) : ControllerBase
 {
     /// <summary>Bills a contract for a period and saves the invoice.</summary>
     /// <remarks>
@@ -71,4 +71,40 @@ public sealed class InvoicesController(BillingService billing, IBillingStore sto
         await store.FindInvoiceAsync(id, cancellationToken) is { } invoice
             ? Ok(InvoiceView.From(invoice))
             : Problem(statusCode: StatusCodes.Status404NotFound, title: "Unknown invoice", detail: $"No invoice with key {id}.");
+
+    /// <summary>Returns the invoice as a printable PDF (A4).</summary>
+    /// <remarks>
+    /// Rendered on request from the stored invoice, so it always shows the saved amounts. GET rather than POST:
+    /// rendering changes nothing and can be repeated, and a browser can open the link directly.
+    /// </remarks>
+    /// <param name="id">Technical key of the invoice.</param>
+    /// <param name="cancellationToken">Aborts the request.</param>
+    /// <response code="200">The PDF, named after the invoice number.</response>
+    /// <response code="404">No invoice with this key.</response>
+    /// <response code="409">The invoice has no VAT line yet (only invoices created before VAT lines existed).</response>
+    [HttpGet("{id:guid}/pdf")]
+    [Produces("application/pdf", "application/problem+json")]
+    [ProducesResponseType<FileContentResult>(StatusCodes.Status200OK, "application/pdf")]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Pdf(Guid id, CancellationToken cancellationToken)
+    {
+        var invoice = await store.FindInvoiceAsync(id, cancellationToken);
+        var customer = invoice is null ? null : await store.FindCustomerAsync(invoice.Contract.CustomerId, cancellationToken);
+        if (invoice is null || customer is null)
+        {
+            return Problem(statusCode: StatusCodes.Status404NotFound, title: "Unknown invoice", detail: $"No invoice with key {id}.");
+        }
+
+        if (!invoice.IsComplete)
+        {
+            // Without the VAT line the invoice is not final; printing it would produce a document without an amount due.
+            return Problem(
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Invoice not complete",
+                detail: $"Invoice {invoice.InvoiceNumber} has no VAT line and cannot be printed.");
+        }
+
+        return File(pdf.Render(invoice, customer), "application/pdf", $"{invoice.InvoiceNumber}.pdf");
+    }
 }

@@ -3,47 +3,20 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using EnergyBillingEngine.Domain;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 
 namespace EnergyBillingEngine.Tests.Integration;
 
-/// <summary>
-/// The API in memory against the real database: create an invoice over HTTP, then ask it to explain itself.
-/// Each test bills its own year, because levy rates are shared by all tests of a database.
-/// </summary>
-public abstract partial class ExplainApiTests : IntegrationTestBase, IDisposable
+/// <summary>Create an invoice over HTTP, then ask it to explain itself.</summary>
+public abstract partial class ExplainApiTests(DatabaseFixture database) : ApiTestBase(database)
 {
-    private readonly WebApplicationFactory<Program> _factory;
-    private readonly HttpClient _client;
-
-    protected ExplainApiTests(DatabaseFixture database)
-        : base(database)
-    {
-        // "Testing" loads no appsettings.Development.json, so only these settings point at a database.
-        _factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder => builder
-            .UseEnvironment("Testing")
-            .UseSetting("BillingEngine:Database", Provider.ToString())
-            .UseSetting("ConnectionStrings:Billing", ConnectionString)
-            .UseSetting("MeterDataService:BaseUrl", "http://meter-data.invalid/"));
-        _client = _factory.CreateClient();
-    }
-
-    public void Dispose()
-    {
-        _client.Dispose();
-        _factory.Dispose();
-        GC.SuppressFinalize(this);
-    }
-
     [Fact]
     public async Task A_created_invoice_explains_its_gross_total()
     {
         var contractNumber = await SignContractAsync(2033, withNetworkFee: true);
 
-        using var created = await _client.PostAsJsonAsync("api/billing/invoices", new
+        using var created = await Client.PostAsJsonAsync("api/billing/invoices", new
         {
             contractNumber,
             from = "2033-03-01",
@@ -56,12 +29,12 @@ public abstract partial class ExplainApiTests : IntegrationTestBase, IDisposable
         invoice.GetProperty("grossTotal").GetDecimal().ShouldBe(156.00m);
 
         // The Location header leads to the saved invoice.
-        using var saved = await _client.GetAsync(created.Headers.Location);
+        using var saved = await Client.GetAsync(created.Headers.Location);
         saved.StatusCode.ShouldBe(HttpStatusCode.OK);
 
         var id = invoice.GetProperty("id").GetGuid();
         var invoiceNumber = invoice.GetProperty("invoiceNumber").GetString();
-        var tree = await _client.GetFromJsonAsync<JsonElement>($"api/billing/invoices/{id}/explain");
+        var tree = await Client.GetFromJsonAsync<JsonElement>($"api/billing/invoices/{id}/explain");
 
         // 10.19 base price + 93.00 energy + 27.90 network fee = 131.09 net; 24.91 VAT.
         tree.GetProperty("label").GetString().ShouldBe($"Invoice {invoiceNumber}, gross total");
@@ -88,7 +61,7 @@ public abstract partial class ExplainApiTests : IntegrationTestBase, IDisposable
         var contractNumber = await SignContractAsync(2034, withNetworkFee: false);
         var id = await CreateAsync(contractNumber, "2034-01-01", "2034-01-31");
 
-        var tree = await _client.GetFromJsonAsync<JsonElement>($"api/billing/invoices/{id}/explain");
+        var tree = await Client.GetFromJsonAsync<JsonElement>($"api/billing/invoices/{id}/explain");
 
         var nodes = Flatten(tree).ToList();
         nodes.ShouldAllBe(n => !GuidPattern().IsMatch(n.GetProperty("label").GetString()!));
@@ -102,7 +75,7 @@ public abstract partial class ExplainApiTests : IntegrationTestBase, IDisposable
     [Fact]
     public async Task An_unknown_invoice_is_404()
     {
-        using var response = await _client.GetAsync($"api/billing/invoices/{Guid.NewGuid()}/explain");
+        using var response = await Client.GetAsync($"api/billing/invoices/{Guid.NewGuid()}/explain");
 
         response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
@@ -120,7 +93,7 @@ public abstract partial class ExplainApiTests : IntegrationTestBase, IDisposable
                 .ExecuteUpdateAsync(set => set.SetProperty(l => l.Calculation, (CalculationNode?)null));
         }
 
-        using var response = await _client.GetAsync($"api/billing/invoices/{id}/explain");
+        using var response = await Client.GetAsync($"api/billing/invoices/{id}/explain");
 
         response.StatusCode.ShouldBe(HttpStatusCode.Conflict);
     }
@@ -130,43 +103,23 @@ public abstract partial class ExplainApiTests : IntegrationTestBase, IDisposable
     {
         var contractNumber = await SignContractAsync(2036, withNetworkFee: false);
 
-        using var oneReading = await _client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from = "2036-01-01", to = "2036-01-31", startReadingKwh = 1m });
+        using var oneReading = await Client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from = "2036-01-01", to = "2036-01-31", startReadingKwh = 1m });
         oneReading.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        using var reversed = await _client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from = "2036-02-01", to = "2036-01-01", startReadingKwh = 1m, endReadingKwh = 2m });
+        using var reversed = await Client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from = "2036-02-01", to = "2036-01-01", startReadingKwh = 1m, endReadingKwh = 2m });
         reversed.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
-        using var unknown = await _client.PostAsJsonAsync("api/billing/invoices", new { contractNumber = "V-UNKNOWN", from = "2036-01-01", to = "2036-01-31", startReadingKwh = 1m, endReadingKwh = 2m });
+        using var unknown = await Client.PostAsJsonAsync("api/billing/invoices", new { contractNumber = "V-UNKNOWN", from = "2036-01-01", to = "2036-01-31", startReadingKwh = 1m, endReadingKwh = 2m });
         unknown.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
         (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString().ShouldBe("Contract V-UNKNOWN does not exist.");
 
         await CreateAsync(contractNumber, "2036-01-01", "2036-01-31");
-        using var twice = await _client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from = "2036-01-15", to = "2036-02-15", startReadingKwh = 1m, endReadingKwh = 2m });
+        using var twice = await Client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from = "2036-01-15", to = "2036-02-15", startReadingKwh = 1m, endReadingKwh = 2m });
         twice.StatusCode.ShouldBe(HttpStatusCode.UnprocessableEntity);
     }
 
-    private async Task<string> SignContractAsync(int year, bool withNetworkFee)
-    {
-        await using var db = NewContext();
-        var tariff = new Tariff("Basic", Money.Eur(120m), Money.Eur(0.30m));
-        var customer = new Customer(UniqueKey("K-"), "Erika Mustermann");
-        var contract = customer.SignContract(UniqueKey("V-"), "51238696781", tariff, new DateOnly(year, 1, 1));
-        db.AddRange(tariff, customer);
-        if (withNetworkFee)
-        {
-            db.Levies.Add(new Levy(LevyType.NetworkFee, Money.Eur(0.09m), new DateOnly(year, 1, 1), new DateOnly(year, 12, 31)));
-        }
-
-        await db.SaveChangesAsync();
-        return contract.ContractNumber;
-    }
-
-    private async Task<Guid> CreateAsync(string contractNumber, string from, string to)
-    {
-        using var response = await _client.PostAsJsonAsync("api/billing/invoices", new { contractNumber, from, to, startReadingKwh = 0m, endReadingKwh = 250m });
-        response.StatusCode.ShouldBe(HttpStatusCode.Created);
-        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
-    }
+    private async Task<Guid> CreateAsync(string contractNumber, string from, string to) =>
+        (await CreateInvoiceAsync(contractNumber, from, to)).GetProperty("id").GetGuid();
 
     private static string[] Labels(JsonElement nodes) => [.. nodes.EnumerateArray().Select(n => n.GetProperty("label").GetString()!)];
 
