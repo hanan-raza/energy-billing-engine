@@ -30,20 +30,20 @@ Built:
 - Billing service: bills a contract for a period and saves the invoice. It splits at tariff changes, prices base price and energy per part, adds the levies and VAT. It works from two meter readings (consumption shared out by days) or from the 15-minute values of [meter-data-service](https://github.com/hanan-raza/meter-data-service), each priced in its time-of-use band; incomplete interval data is refused
 - Contract tariff history (price changes from a given day), billing clipped to the contract's supply days, double billing refused, invoice numbers from a database sequence
 - Calculation tree per invoice line ("explain my bill"): every amount traced to its prices, readings and days, stored as JSON with the line
+- REST API: bill a contract (`POST /api/billing/invoices`), read an invoice, and "explain my bill" (`GET /api/billing/invoices/{id}/explain`), with problem details for refusals
 - SQL Server and Oracle, selected by configuration, each with its own EF Core migrations (`Money` and `BillingPeriod` as complex types)
 - Integration tests against both databases in real containers (Testcontainers)
 
 Planned (see *Roadmap*):
 - Invoice generation as PDF (QuestPDF community license) and a cancellation (Storno) flow
 - Golden-master invoice tests against both databases
-- "Explain my bill" API endpoint returning the calculation tree
 - Dynamic tariff: hourly synthetic spot prices vs. fixed tariff savings per customer
 
 ---
 
 ## Innovation
 
-**Explain my bill (built; the API follows).** Every invoice line stores the calculation behind its amount as a tree: inputs → formula → result, down to the prices, meter readings and days it started from. `Invoice.Explain()` joins them into one tree whose root is the gross total. This is the first billing question a customer asks: "where does 156.00 EUR come from?"
+**Explain my bill.** Every invoice line stores the calculation behind its amount as a tree: inputs → formula → result, down to the prices, meter readings and days it started from. `Invoice.Explain()` joins them into one tree whose root is the gross total, and `GET /api/billing/invoices/{id}/explain` returns it as JSON. This is the first billing question a customer asks: "where does 156.00 EUR come from?"
 
 ```text
 Invoice R-0000000001, gross total = 156.00 EUR [Net total + VAT]
@@ -64,7 +64,7 @@ Invoice R-0000000001, gross total = 156.00 EUR [Net total + VAT]
 
 (Formulas shortened here; the stored ones name their inputs in full.) The tree cannot drift from the bill: a line refuses a tree whose quantity or price differs from the value it bills, and the tests check that every line's tree ends in its amount. Shares by days show both running totals, so the cumulative rounding can be recomputed by hand.
 
-_Planned:_ the explain endpoint, and a fixed vs. dynamic tariff comparison per customer.
+_Planned:_ a fixed vs. dynamic tariff comparison per customer.
 
 ---
 
@@ -97,9 +97,9 @@ graph TD
 - **Infrastructure** maps the model to SQL Server or Oracle; `UseBillingStore` is the one place that picks the provider. `Precision` is the single source for decimal places, used by both the domain checks and the column definitions.
 - **Migrations.SqlServer / Migrations.Oracle** hold each provider's migrations. Migrations are provider-specific SQL, so one set cannot serve both databases.
 - **Application** holds the `BillingService` and the two ports it needs: `IBillingStore` (EF Core) and `IMeterDataSource` (HTTP client for meter-data-service, fetched in 31-day chunks).
-- **Api** wires the database, the meter-data client and the service; the billing endpoints follow.
+- **Api** wires the database, the meter-data client and the service, and exposes billing and explanation over REST. `BillingException` becomes 422 with the business reason.
 
-Billing pipeline: `BillingService` → `PeriodSplitter` (pro rata) → consumption (readings or 15-minute values) → base price and energy lines per part → `LevyCalculator` → VAT line → save. Every line is created with its calculation tree. Planned after it: PDF renderer, explain API.
+Billing pipeline: `BillingService` → `PeriodSplitter` (pro rata) → consumption (readings or 15-minute values) → base price and energy lines per part → `LevyCalculator` → VAT line → save. Every line is created with its calculation tree. Planned after it: PDF renderer.
 
 ---
 
@@ -124,7 +124,33 @@ export ConnectionStrings__Billing="User Id=billing;Password=Billing_Dev_2026!;Da
 dotnet dotnet-ef database update --project src/EnergyBillingEngine.Migrations.Oracle --startup-project src/EnergyBillingEngine.Api
 ```
 
-The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `http://localhost:5227/`) for interval billing. Endpoints and example requests follow with the billing API.
+The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `http://localhost:5227/`) for interval billing. Start it with `dotnet run --project src/EnergyBillingEngine.Api` (http://localhost:5063). There is no contract API yet, so contracts and tariffs are created in the database for now (the integration tests show how).
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| `POST` | `/api/billing/invoices` | Bills a contract for a period and saves the invoice (201 + `Location`; 422 with the reason if it cannot be billed) |
+| `GET` | `/api/billing/invoices/{id}` | The invoice with totals and lines |
+| `GET` | `/api/billing/invoices/{id}/explain` | "Explain my bill": the calculation tree (409 for invoices created before trees were recorded) |
+
+```bash
+# Meter-reading billing; leave both readings out to bill the 15-minute values from meter-data-service
+curl -s -X POST http://localhost:5063/api/billing/invoices -H "Content-Type: application/json" \
+  -d '{"contractNumber":"V-2001","from":"2033-03-01","to":"2033-03-31","startReadingKwh":1000,"endReadingKwh":1310}'
+
+curl -s http://localhost:5063/api/billing/invoices/{id}/explain
+```
+
+```json
+{
+  "label": "Invoice R-0000000001, gross total", "result": 156.00, "unit": "EUR", "formula": "Net total + VAT",
+  "inputs": [
+    { "label": "Net total", "result": 131.09, "unit": "EUR", "formula": "Sum of the net line amounts", "inputs": [ "..." ] },
+    { "label": "VAT 19 %", "result": 24.91, "unit": "EUR", "formula": "Net total × VAT rate 19 %, rounded half away from zero to cents", "inputs": [ "..." ] }
+  ]
+}
+```
+
+Every node has the same shape; plain inputs (prices, readings, days) have no `formula` and no `inputs`. The OpenAPI document is at `/openapi/v1.json` in Development.
 
 ---
 
@@ -179,7 +205,7 @@ Unit tests (255, no database needed):
 - `Invoice`: line amounts rounded once, net total = sum of printed lines, prices/quantities with too many places refused, period must overlap the contract
 - Database model, for SQL Server and Oracle: column types (`decimal(18,6)` prices, `decimal(18,2)` amounts, `date`/`DATE` for days, `char(3)` currencies), unique business keys, and a check that each provider's migrations match the model
 
-Integration tests (10 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
+Integration tests (15 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
 - a customer reads back unchanged, including non-ASCII names
 - duplicate customer numbers are refused by the unique index
 - a full invoice (tariff with a night band across midnight, contract, lines) reads back with all six price decimals, the dates and the times of day
@@ -187,6 +213,7 @@ Integration tests (10 per database, Testcontainers with the same images as `dock
 - the largest price the columns allow (12 + 6 digits) survives
 - the billing service with the real EF store: a month with a price change is billed and saved with 169.91 EUR gross; time-of-use bands of a later tariff are loaded through the history; already billed days are refused by a query on the saved invoices; invoice numbers come from a sequence on both databases
 - calculation trees come back from the database unchanged, including a tree of about 4,600 characters (Oracle stores it as NCLOB, not the default NVARCHAR2(2000))
+- end to end through the real API (`WebApplicationFactory`): create an invoice with POST, follow `Location`, explain it; the root is the gross total (156.00 EUR) with net total and VAT below, line labels down to the meter readings; no label contains a technical key; plain inputs have no formula; 404 for unknown invoices, 409 for invoices without trees, 400 for bad requests, 422 for unknown contracts and double billing
 
 CI runs one leg per database; unit tests run in both.
 
@@ -218,7 +245,6 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 ## Roadmap / Next Steps
 
 - Billing API endpoints
-- "Explain my bill" API endpoint
 - QuestPDF invoices and Storno flow
 - Golden-master tests
 - Dynamic tariff with synthetic spot prices and a tariff comparison endpoint
@@ -228,4 +254,4 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 
 ## Kurzfassung auf Deutsch
 
-Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Als Nächstes folgen die Erklär-API, PDF-Rechnungen mit QuestPDF und Stornos. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
+Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Über die REST-API werden Rechnungen erstellt und mit GET /api/billing/invoices/{id}/explain Schritt für Schritt erklärt. Als Nächstes folgen PDF-Rechnungen mit QuestPDF und Stornos. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
