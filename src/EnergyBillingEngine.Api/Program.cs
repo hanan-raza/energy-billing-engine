@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using EnergyBillingEngine.Application.Billing;
 using EnergyBillingEngine.Infrastructure;
 
@@ -13,7 +14,10 @@ builder.Services.AddInfrastructure(provider, connectionString);
 builder.Services.AddMeterDataService(meterDataService);
 builder.Services.AddScoped<BillingService>();
 
-builder.Services.AddControllers();
+// Enums as names ("BasePrice", "Vat"), so the JSON reads without a lookup table.
+builder.Services.AddControllers()
+    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+builder.Services.AddProblemDetails();
 builder.Services.AddOpenApi();
 
 var app = builder.Build();
@@ -26,3 +30,6 @@ if (app.Environment.IsDevelopment())
 app.MapControllers();
 
 app.Run();
+
+/// <summary>Entry point; public so the integration tests can host the API with WebApplicationFactory.</summary>
+public partial class Program;

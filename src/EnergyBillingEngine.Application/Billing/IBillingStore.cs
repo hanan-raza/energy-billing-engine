@@ -14,6 +14,9 @@ public interface IBillingStore
     /// <summary>True if an invoice of <paramref name="contract"/> already covers a day of <paramref name="period"/>.</summary>
     Task<bool> IsBilledAsync(Contract contract, BillingPeriod period, CancellationToken cancellationToken);
 
+    /// <summary>The invoice with its lines and contract, or <c>null</c>.</summary>
+    Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>The next unused invoice number (Rechnungsnummer); numbers are never reused.</summary>
     Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken);
 

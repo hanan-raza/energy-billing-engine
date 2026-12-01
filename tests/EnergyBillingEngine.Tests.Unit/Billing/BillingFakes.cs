@@ -24,6 +24,9 @@ internal sealed class InMemoryBillingStore : IBillingStore
     public Task<bool> IsBilledAsync(Contract contract, BillingPeriod period, CancellationToken cancellationToken) =>
         Task.FromResult(Invoices.Any(i => i.Contract == contract && i.Period.Intersect(period) is not null));
 
+    public Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Invoices.SingleOrDefault(i => i.Id == id));
+
     public Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken) =>
         Task.FromResult($"R-{++_lastNumber:D10}");
 
