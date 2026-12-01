@@ -35,6 +35,9 @@ internal sealed class EfBillingStore(BillingDbContext db) : IBillingStore
             .AsSplitQuery()
             .SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
 
+    public Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Customers.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
+
     public async Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken)
     {
         // A sequence, not MAX(number) + 1: two billing runs at the same time can never get the same number.

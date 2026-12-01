@@ -1,5 +1,6 @@
 using EnergyBillingEngine.Application.Billing;
 using EnergyBillingEngine.Infrastructure.MeterData;
+using EnergyBillingEngine.Infrastructure.Pdf;
 using EnergyBillingEngine.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +31,15 @@ public static class DependencyInjection
         ArgumentNullException.ThrowIfNull(baseAddress);
 
         services.AddHttpClient<IMeterDataSource, MeterDataServiceClient>(http => http.BaseAddress = baseAddress);
+        return services;
+    }
+
+    /// <summary>Registers the QuestPDF invoice renderer with the issuer printed on every invoice.</summary>
+    public static IServiceCollection AddInvoicePdf(this IServiceCollection services, InvoicePdfOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        services.AddSingleton<IInvoicePdfRenderer>(new InvoicePdfRenderer(options));
         return services;
     }
 

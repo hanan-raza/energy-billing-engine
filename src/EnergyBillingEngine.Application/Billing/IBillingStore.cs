@@ -17,6 +17,9 @@ public interface IBillingStore
     /// <summary>The invoice with its lines and contract, or <c>null</c>.</summary>
     Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>The customer, or <c>null</c>.</summary>
+    Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>The next unused invoice number (Rechnungsnummer); numbers are never reused.</summary>
     Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken);
 

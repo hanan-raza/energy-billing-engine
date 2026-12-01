@@ -27,6 +27,9 @@ internal sealed class InMemoryBillingStore : IBillingStore
     public Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Invoices.SingleOrDefault(i => i.Id == id));
 
+    public Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult<Customer?>(null);
+
     public Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken) =>
         Task.FromResult($"R-{++_lastNumber:D10}");
 

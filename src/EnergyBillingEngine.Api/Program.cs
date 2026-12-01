@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using EnergyBillingEngine.Application.Billing;
 using EnergyBillingEngine.Infrastructure;
+using EnergyBillingEngine.Infrastructure.Pdf;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -12,6 +13,7 @@ var meterDataService = builder.Configuration.GetValue<Uri>("MeterDataService:Bas
 
 builder.Services.AddInfrastructure(provider, connectionString);
 builder.Services.AddMeterDataService(meterDataService);
+builder.Services.AddInvoicePdf(builder.Configuration.GetSection(InvoicePdfOptions.Section).Get<InvoicePdfOptions>() ?? new InvoicePdfOptions());
 builder.Services.AddScoped<BillingService>();
 
 // Enums as names ("BasePrice", "Vat"), so the JSON reads without a lookup table.
