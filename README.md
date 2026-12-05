@@ -33,10 +33,10 @@ Built:
 - REST API: bill a contract (`POST /api/billing/invoices`), read an invoice, and "explain my bill" (`GET /api/billing/invoices/{id}/explain`), with problem details for refusals
 - PDF invoices (QuestPDF, community licence): issuer, recipient, supply data, line table, totals and VAT breakdown; long invoices continue on the next page with the table header repeated. `GET /api/billing/invoices/{id}/pdf`
 - SQL Server and Oracle, selected by configuration, each with its own EF Core migrations (`Money` and `BillingPeriod` as complex types)
+- Cancellation (Storno): an issued invoice is never edited; `POST /cancel` issues a credit note with every line reversed, and the period can be billed again
 - Integration tests against both databases in real containers (Testcontainers)
 
 Planned (see *Roadmap*):
-- Cancellation (Storno) flow with credit notes
 - Golden-master invoice tests against both databases
 - Dynamic tariff: hourly synthetic spot prices vs. fixed tariff savings per customer
 
@@ -133,6 +133,7 @@ The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `h
 | `GET` | `/api/billing/invoices/{id}` | The invoice with totals and lines |
 | `GET` | `/api/billing/invoices/{id}/explain` | "Explain my bill": the calculation tree (409 for invoices created before trees were recorded) |
 | `GET` | `/api/billing/invoices/{id}/pdf` | The invoice as an A4 PDF, named after the invoice number (409 for invoices without a VAT line) |
+| `POST` | `/api/billing/invoices/{id}/cancel` | Cancels an issued invoice (Storno) and returns the credit note (201 + `Location`; 409 if already cancelled, a draft or itself a credit note) |
 
 A rendered invoice (one month, price change on the 16th, five levies):
 
@@ -194,7 +195,7 @@ dotnet test --filter Category!=Integration     # unit tests only
 dotnet test --filter Database=Oracle           # integration tests of one database
 ```
 
-Unit tests (262, no database needed):
+Unit tests (285, no database needed):
 - `Money`: exact decimal arithmetic, currency mismatch refused, commercial vs. banker's rounding, why invoices round per line (three lines of 0.005 EUR print 0.03, not 0.02)
 - `BillingPeriod`: inclusive days, leap years, months with a clock change still count calendar days
 - `Tariff`: night band across midnight, adjacent vs. overlapping bands, currency and precision checks
@@ -208,11 +209,12 @@ Unit tests (262, no database needed):
 - PDF: the rendered file is read back with PdfPig, so the tests check what is printed: header, recipient (with umlauts), supply data, every line with quantity, unit price and amount, totals and VAT breakdown matching the invoice, a 60-line invoice continuing over pages with the table header repeated, the configured issuer; incomplete invoices are not printed
 - Calculation trees: the full tree of a simple invoice compared as an indented outline; every leaf is a plain input and every computed node has a formula; every line tree ends in its amount and the root in the gross total; a share by days shows both running totals; interval quantities name their quarter hours and band; a trace that does not match its line is refused; JSON round trip keeps every digit
 - `Invoice` VAT: the VAT line is net total × rate, stays out of the net total, completes the invoice, and cannot be added by hand
-- `GermanCalendar`: days of 23, 24 and 25 hours, winter and summer offsets
+- `GermanCalendar`: days of 23, 24 and 25 hours, winter and summer offsets, the German date of an instant (22:30 UTC on 31 March is 1 April)
+- `Invoice` status and Storno: Draft, then Issued with its date, then Cancelled; only a complete invoice is issued; the credit note reverses every line (quantity negated, same unit price, amount exactly negated, also for half cents) and the totals, keeps the calculation tree of the original down to its inputs, and is dated no earlier than the invoice; drafts, cancelled invoices and credit notes cannot be cancelled; the billing service dates invoices by the German day, frees a cancelled period for a corrected invoice, and draws no number for a refused cancellation
 - `Invoice`: line amounts rounded once, net total = sum of printed lines, prices/quantities with too many places refused, period must overlap the contract
 - Database model, for SQL Server and Oracle: column types (`decimal(18,6)` prices, `decimal(18,2)` amounts, `date`/`DATE` for days, `char(3)` currencies), unique business keys, and a check that each provider's migrations match the model
 
-Integration tests (18 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
+Integration tests (23 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
 - a customer reads back unchanged, including non-ASCII names
 - duplicate customer numbers are refused by the unique index
 - a full invoice (tariff with a night band across midnight, contract, lines) reads back with all six price decimals, the dates and the times of day
@@ -222,6 +224,7 @@ Integration tests (18 per database, Testcontainers with the same images as `dock
 - calculation trees come back from the database unchanged, including a tree of about 4,600 characters (Oracle stores it as NCLOB, not the default NVARCHAR2(2000))
 - end to end through the real API (`WebApplicationFactory`): create an invoice with POST, follow `Location`, explain it; the root is the gross total (156.00 EUR) with net total and VAT below, line labels down to the meter readings; no label contains a technical key; plain inputs have no formula; 404 for unknown invoices, 409 for invoices without trees, 400 for bad requests, 422 for unknown contracts and double billing
 - PDF download through the API: `application/pdf`, file named after the invoice number, the printed totals read back from the database invoice; 409 for an invoice without its VAT line, 404 as problem details
+- Storno through the API: the credit note (201, `Location`) has every line and total negated in the database (net -107.69, VAT -20.46, gross -128.15 EUR), the invoice is `Cancelled`, the credit note reads back and prints as "CREDIT NOTE … Cancels invoice R-…"; a second cancel and cancelling a credit note give 409 and no second credit note; a cancelled period can be billed again; 404 for unknown invoices
 
 CI runs one leg per database; unit tests run in both.
 
@@ -244,6 +247,7 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 - **Invoice numbers from a database sequence.** Unique under concurrent billing runs; a failed run leaves a gap, but a number is never reused. The `NEXT VALUE` SQL differs per provider and lives in one method.
 - **Calculation trees as JSON on the line.** A tree of unknown depth does not fit relational columns and is always read with its line, so it is one text column: nvarchar(max) on SQL Server, NCLOB on Oracle. The domain builds it, the JSON format is an infrastructure detail.
 - **The explanation is checked against the bill.** A line refuses a quantity or price trace whose result differs from the value it bills. An explanation that does not end in the billed number would be worse than none.
+- **Cancel, never edit (Storno).** An issued invoice is final: the customer and the tax office have it. A correction is a credit note with every line reversed, in the same number range, plus a new invoice. A unique index on `CancelledInvoiceId` stops a second credit note even when two cancellations race.
 - **The PDF prints, it does not calculate.** Every number on the PDF comes from the saved invoice lines, so the PDF, the API and the calculation tree cannot disagree. It is rendered on request (`GET`), not stored: rendering changes nothing and can be repeated.
 - **One migrations assembly per provider.** EF Core migrations contain provider-specific SQL. `UseBillingStore` points each provider at its own assembly, and a model test per provider fails if a change lacks a migration for either database.
 - **Explicit date and time types on Oracle.** Oracle's EF Core provider has no native mapping for `DateOnly` and `TimeOnly` and would store them as `NVARCHAR2` text. They are converted to `DATE` and `INTERVAL DAY TO SECOND` instead, and a test pins the column types.
@@ -253,8 +257,6 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 
 ## Roadmap / Next Steps
 
-- Billing API endpoints
-- Storno flow
 - Golden-master tests
 - Dynamic tariff with synthetic spot prices and a tariff comparison endpoint
 - Later: SEPA direct debit XML, gas billing, MSCONS-driven billing via [edifact-energy-parser](https://github.com/hanan-raza/edifact-energy-parser) and [meter-data-service](https://github.com/hanan-raza/meter-data-service)
@@ -263,4 +265,4 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 
 ## Kurzfassung auf Deutsch
 
-Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Über die REST-API werden Rechnungen erstellt und mit GET /api/billing/invoices/{id}/explain Schritt für Schritt erklärt. Rechnungen werden mit QuestPDF als PDF ausgegeben, mit Positionstabelle, Summen und Umsatzsteuer-Ausweis. Als Nächstes folgen Stornos mit Gutschriften. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
+Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Über die REST-API werden Rechnungen erstellt und mit GET /api/billing/invoices/{id}/explain Schritt für Schritt erklärt. Rechnungen werden mit QuestPDF als PDF ausgegeben, mit Positionstabelle, Summen und Umsatzsteuer-Ausweis. Ausgestellte Rechnungen werden nie geändert, sondern storniert: POST /api/billing/invoices/{id}/cancel erzeugt eine Stornorechnung mit allen Positionen negiert, danach kann der Zeitraum neu abgerechnet werden. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
