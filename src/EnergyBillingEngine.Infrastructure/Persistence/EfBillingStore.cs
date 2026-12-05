@@ -25,13 +25,17 @@ internal sealed class EfBillingStore(BillingDbContext db) : IBillingStore
 
     public Task<bool> IsBilledAsync(Contract contract, BillingPeriod period, CancellationToken cancellationToken) =>
         db.Invoices.AnyAsync(
-            i => i.ContractId == contract.Id && i.Period.Start <= period.End && i.Period.End >= period.Start,
+            // After a cancellation (Storno) the period is open again for the corrected invoice.
+            i => i.ContractId == contract.Id
+                && i.Type == InvoiceType.Invoice && i.Status != InvoiceStatus.Cancelled
+                && i.Period.Start <= period.End && i.Period.End >= period.Start,
             cancellationToken);
 
     public Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken) =>
         db.Invoices
             .Include(i => i.Lines)
             .Include(i => i.Contract)
+            .Include(i => i.CancelledInvoice)
             .AsSplitQuery()
             .SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
 
@@ -54,5 +58,25 @@ internal sealed class EfBillingStore(BillingDbContext db) : IBillingStore
     {
         db.Invoices.Add(invoice);
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public async Task SaveCancellationAsync(Invoice creditNote, CancellationToken cancellationToken)
+    {
+        // The cancelled invoice is tracked from FindInvoiceAsync, so one SaveChanges writes its status and the credit note together.
+        db.Invoices.Add(creditNote);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            // Two requests loaded the invoice as issued at the same time; the unique index on CancelledInvoiceId let only one through.
+            if (!await db.Invoices.AnyAsync(i => i.CancelledInvoiceId == creditNote.CancelledInvoiceId, cancellationToken))
+            {
+                throw;
+            }
+
+            throw new InvoiceStatusException($"Invoice {creditNote.CancelledInvoice?.InvoiceNumber} is already cancelled.", ex);
+        }
     }
 }

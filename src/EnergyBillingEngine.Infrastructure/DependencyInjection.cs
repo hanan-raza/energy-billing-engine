@@ -4,6 +4,7 @@ using EnergyBillingEngine.Infrastructure.Pdf;
 using EnergyBillingEngine.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Oracle.EntityFrameworkCore.Infrastructure;
 
 namespace EnergyBillingEngine.Infrastructure;
@@ -20,6 +21,9 @@ public static class DependencyInjection
 
         services.AddDbContext<BillingDbContext>(options => options.UseBillingStore(provider, connectionString));
         services.AddScoped<IBillingStore, EfBillingStore>();
+
+        // The clock that dates invoices; TryAdd so a host or test can register a fixed one first.
+        services.TryAddSingleton(TimeProvider.System);
         return services;
     }
 

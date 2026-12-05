@@ -15,7 +15,7 @@ public sealed class BillingServiceTests
 
     public BillingServiceTests()
     {
-        _service = new BillingService(_store, _meterData, NullLogger<BillingService>.Instance);
+        _service = new BillingService(_store, _meterData, FixedTime.April2, NullLogger<BillingService>.Instance);
     }
 
     [Fact]
@@ -197,6 +197,58 @@ public sealed class BillingServiceTests
             .Message.ShouldContain("2030-03-01");
 
         _store.Invoices.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_billed_invoice_is_issued_on_the_german_day_of_the_billing_run()
+    {
+        Sign(new DateOnly(2030, 1, 1), new Tariff("Basic", Money.Eur(120m), Money.Eur(0.30m)));
+        var lateEvening = new BillingService(_store, _meterData, new FixedTime(new DateTimeOffset(2030, 3, 31, 22, 30, 0, TimeSpan.Zero)), NullLogger<BillingService>.Instance);
+
+        var invoice = await lateEvening.BillAsync(new BillingRequest("V-2001", BillingPeriod.Month(2030, 3), new MeterReadings(0m, 100m)));
+
+        // 22:30 UTC is 00:30 on 1 April in German summer time.
+        invoice.Status.ShouldBe(InvoiceStatus.Issued);
+        invoice.IssuedOn.ShouldBe(new DateOnly(2030, 4, 1));
+    }
+
+    [Fact]
+    public async Task Cancelling_saves_a_credit_note_and_frees_the_period_for_a_corrected_invoice()
+    {
+        Sign(new DateOnly(2030, 1, 1), new Tariff("Basic", Money.Eur(120m), Money.Eur(0.30m)));
+        var march = BillingPeriod.Month(2030, 3);
+        var wrong = await _service.BillAsync(new BillingRequest("V-2001", march, new MeterReadings(0m, 1_000m)));
+
+        var creditNote = await _service.CancelAsync(wrong.Id);
+        var corrected = await _service.BillAsync(new BillingRequest("V-2001", march, new MeterReadings(0m, 100m)));
+
+        creditNote.ShouldNotBeNull();
+        creditNote.InvoiceNumber.ShouldBe("R-0000000002");
+        creditNote.IssuedOn.ShouldBe(new DateOnly(2030, 4, 2));
+        creditNote.GrossTotal.ShouldBe(-wrong.GrossTotal);
+        wrong.Status.ShouldBe(InvoiceStatus.Cancelled);
+        corrected.InvoiceNumber.ShouldBe("R-0000000003");
+        _store.Invoices.ShouldBe([wrong, creditNote, corrected]);
+    }
+
+    [Fact]
+    public async Task A_refused_cancellation_draws_no_number()
+    {
+        Sign(new DateOnly(2030, 1, 1), new Tariff("Basic", Money.Eur(120m), Money.Eur(0.30m)));
+        var invoice = await _service.BillAsync(new BillingRequest("V-2001", BillingPeriod.Month(2030, 3), new MeterReadings(0m, 100m)));
+        var creditNote = await _service.CancelAsync(invoice.Id);
+
+        await Should.ThrowAsync<InvoiceStatusException>(() => _service.CancelAsync(invoice.Id));
+        await Should.ThrowAsync<InvoiceStatusException>(() => _service.CancelAsync(creditNote!.Id));
+
+        (await _store.NextInvoiceNumberAsync(CancellationToken.None)).ShouldBe("R-0000000003");
+        _store.Invoices.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Cancelling_an_unknown_invoice_returns_null()
+    {
+        (await _service.CancelAsync(Guid.NewGuid())).ShouldBeNull();
     }
 
     private Contract Sign(DateOnly start, Tariff tariff, VatRate? vatRate = null)

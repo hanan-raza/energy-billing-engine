@@ -15,7 +15,7 @@ public sealed class CalculationTreeTests
 
     public CalculationTreeTests()
     {
-        _service = new BillingService(_store, _meterData, NullLogger<BillingService>.Instance);
+        _service = new BillingService(_store, _meterData, FixedTime.April2, NullLogger<BillingService>.Instance);
     }
 
     [Fact]

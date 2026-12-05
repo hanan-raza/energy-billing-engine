@@ -131,6 +131,9 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("RAW(16)");
 
+                    b.Property<Guid?>("CancelledInvoiceId")
+                        .HasColumnType("RAW(16)");
+
                     b.Property<Guid>("ContractId")
                         .HasColumnType("RAW(16)");
 
@@ -147,6 +150,21 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                         .IsUnicode(false)
                         .HasColumnType("VARCHAR2(20)");
 
+                    b.Property<DateTime?>("IssuedOn")
+                        .HasColumnType("DATE");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("VARCHAR2(16)");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("VARCHAR2(16)");
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "Period", "EnergyBillingEngine.Domain.Invoice.Period#BillingPeriod", b1 =>
                         {
                             b1.IsRequired();
@@ -161,6 +179,10 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
                         });
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CancelledInvoiceId")
+                        .IsUnique()
+                        .HasFilter("\"CancelledInvoiceId\" IS NOT NULL");
 
                     b.HasIndex("ContractId");
 
@@ -428,11 +450,18 @@ namespace EnergyBillingEngine.Migrations.Oracle.Migrations
 
             modelBuilder.Entity("EnergyBillingEngine.Domain.Invoice", b =>
                 {
+                    b.HasOne("EnergyBillingEngine.Domain.Invoice", "CancelledInvoice")
+                        .WithOne()
+                        .HasForeignKey("EnergyBillingEngine.Domain.Invoice", "CancelledInvoiceId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("EnergyBillingEngine.Domain.Contract", "Contract")
                         .WithMany()
                         .HasForeignKey("ContractId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("CancelledInvoice");
 
                     b.Navigation("Contract");
                 });

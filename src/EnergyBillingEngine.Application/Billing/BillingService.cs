@@ -7,7 +7,7 @@ namespace EnergyBillingEngine.Application.Billing;
 /// Bills one contract for one period: split at tariff changes, look up the consumption, price base price and
 /// energy per part, add the levies, apply VAT and save the invoice.
 /// </summary>
-public sealed partial class BillingService(IBillingStore store, IMeterDataSource meterData, ILogger<BillingService> logger)
+public sealed partial class BillingService(IBillingStore store, IMeterDataSource meterData, TimeProvider time, ILogger<BillingService> logger)
 {
     /// <summary>
     /// The yearly base price is charged at 1/365 per day, also in leap years. A fixed divisor keeps the daily price
@@ -71,10 +71,32 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
         }
 
         invoice.ApplyVat(contract.VatRate);
+        invoice.Issue(GermanCalendar.DayOf(time.GetUtcNow()));
         await store.AddInvoiceAsync(invoice, cancellationToken);
 
         LogBilled(invoice.InvoiceNumber, contract.ContractNumber, period.Start, period.End, consumption.Result, invoice.GrossTotal.Amount, invoice.Currency);
         return invoice;
+    }
+
+    /// <summary>Cancels an issued invoice (Storno): saves a credit note that reverses every line, and marks the invoice cancelled.</summary>
+    /// <returns>The credit note, or <c>null</c> if there is no invoice with this key.</returns>
+    /// <exception cref="InvoiceStatusException">The invoice is a credit note, a draft, or already cancelled.</exception>
+    public async Task<Invoice?> CancelAsync(Guid invoiceId, CancellationToken cancellationToken = default)
+    {
+        var invoice = await store.FindInvoiceAsync(invoiceId, cancellationToken);
+        if (invoice is null)
+        {
+            return null;
+        }
+
+        // Checked before a number is drawn, so a refused cancellation does not burn one.
+        invoice.EnsureCancellable();
+
+        var creditNote = invoice.Cancel(await store.NextInvoiceNumberAsync(cancellationToken), GermanCalendar.DayOf(time.GetUtcNow()));
+        await store.SaveCancellationAsync(creditNote, cancellationToken);
+
+        LogCancelled(invoice.InvoiceNumber, creditNote.InvoiceNumber, creditNote.GrossTotal.Amount, creditNote.Currency);
+        return creditNote;
     }
 
     private static CalculationNode BasePricePerDay(Tariff tariff)
@@ -264,6 +286,9 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
             throw new BillingException(ex.Message, ex);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Cancelled invoice {InvoiceNumber} with credit note {CreditNoteNumber}: {GrossTotal} {Currency} gross")]
+    private partial void LogCancelled(string invoiceNumber, string creditNoteNumber, decimal grossTotal, string currency);
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Billed invoice {InvoiceNumber} for contract {ContractNumber}, {PeriodStart} to {PeriodEnd}: {ConsumptionKwh} kWh, {GrossTotal} {Currency} gross")]

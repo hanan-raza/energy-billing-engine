@@ -62,6 +62,22 @@ public sealed class Invoice
     /// <summary>Currency of every line.</summary>
     public string Currency { get; private set; } = Money.Euro;
 
+    /// <summary>Normal invoice or credit note.</summary>
+    public InvoiceType Type { get; private set; } = InvoiceType.Invoice;
+
+    /// <summary>Life-cycle status; a new invoice is a draft until <see cref="Issue"/>.</summary>
+    public InvoiceStatus Status { get; private set; } = InvoiceStatus.Draft;
+
+    /// <summary>German calendar day the invoice was issued (Rechnungsdatum); <c>null</c> while a draft.</summary>
+    /// <remarks>Also <c>null</c> for invoices issued before the date was recorded.</remarks>
+    public DateOnly? IssuedOn { get; private set; }
+
+    /// <summary>Key of <see cref="CancelledInvoice"/>; set only on a credit note.</summary>
+    public Guid? CancelledInvoiceId { get; private set; }
+
+    /// <summary>The invoice a credit note cancels; <c>null</c> for a normal invoice. Must be loaded explicitly.</summary>
+    public Invoice? CancelledInvoice { get; private set; }
+
     /// <summary>Lines in the order they were added.</summary>
     /// <remarks>Sorted by <see cref="InvoiceLine.Position"/>, because a database returns rows in no guaranteed order.</remarks>
     public IReadOnlyList<InvoiceLine> Lines => [.. _lines.OrderBy(l => l.Position)];
@@ -151,6 +167,83 @@ public sealed class Invoice
         }
 
         return line;
+    }
+
+    /// <summary>Makes the complete invoice final: from now on it can only be cancelled, never changed.</summary>
+    /// <param name="issuedOn">Invoice date (Rechnungsdatum), a German calendar day.</param>
+    /// <exception cref="InvoiceStatusException">The invoice is not a draft, or has no VAT line yet.</exception>
+    public void Issue(DateOnly issuedOn)
+    {
+        if (Status != InvoiceStatus.Draft)
+        {
+            throw new InvoiceStatusException($"Invoice {InvoiceNumber} is {Status.ToString().ToLowerInvariant()}; only a draft can be issued.");
+        }
+
+        if (!IsComplete)
+        {
+            throw new InvoiceStatusException($"Invoice {InvoiceNumber} has no VAT line yet; only a complete invoice can be issued.");
+        }
+
+        Status = InvoiceStatus.Issued;
+        IssuedOn = issuedOn;
+    }
+
+    /// <summary>Throws unless <see cref="Cancel"/> would accept the invoice: a normal invoice that is issued.</summary>
+    /// <exception cref="InvoiceStatusException">The invoice is a credit note, a draft, or already cancelled.</exception>
+    public void EnsureCancellable()
+    {
+        if (Type == InvoiceType.CreditNote)
+        {
+            throw new InvoiceStatusException($"{InvoiceNumber} is a credit note; a credit note cannot be cancelled.");
+        }
+
+        if (Status != InvoiceStatus.Issued)
+        {
+            throw new InvoiceStatusException(Status == InvoiceStatus.Cancelled
+                ? $"Invoice {InvoiceNumber} is already cancelled."
+                : $"Invoice {InvoiceNumber} is a draft; only an issued invoice can be cancelled.");
+        }
+    }
+
+    /// <summary>
+    /// Cancels the issued invoice (Storno): returns an issued credit note with every line reversed, and marks this
+    /// invoice <see cref="InvoiceStatus.Cancelled"/>.
+    /// </summary>
+    /// <remarks>
+    /// An issued invoice is never edited or deleted: the customer and the tax office have it. The credit note
+    /// reverses it with a document of its own, so both stay in the books and add up to zero. A corrected invoice
+    /// can then be billed for the same period.
+    /// </remarks>
+    /// <param name="creditNoteNumber">Number of the credit note, from the same number range as invoices.</param>
+    /// <param name="issuedOn">Date of the credit note; not before the invoice date.</param>
+    /// <exception cref="InvoiceStatusException">The invoice is a credit note, a draft, or already cancelled.</exception>
+    /// <exception cref="ArgumentException">The credit note would be dated before the invoice, or the number is invalid.</exception>
+    public Invoice Cancel(string creditNoteNumber, DateOnly issuedOn)
+    {
+        EnsureCancellable();
+        if (issuedOn < IssuedOn)
+        {
+            throw new ArgumentException($"A credit note cannot be dated before its invoice ({IssuedOn:yyyy-MM-dd}).", nameof(issuedOn));
+        }
+
+        var creditNote = new Invoice(creditNoteNumber, Contract, Period, Currency)
+        {
+            Type = InvoiceType.CreditNote,
+            CancelledInvoice = this,
+            CancelledInvoiceId = Id,
+        };
+        creditNote._lines.AddRange(Lines.Select(l => l.Reversed(InvoiceNumber)));
+
+        // Each line is checked on its own; the totals as well, because they are what the books net against each other.
+        if (creditNote.NetTotal != -NetTotal || creditNote.VatTotal != -VatTotal)
+        {
+            throw new InvalidOperationException($"Credit note {creditNoteNumber} does not reverse invoice {InvoiceNumber} exactly.");
+        }
+
+        creditNote.Status = InvoiceStatus.Issued;
+        creditNote.IssuedOn = issuedOn;
+        Status = InvoiceStatus.Cancelled;
+        return creditNote;
     }
 
     private InvoiceLine Add(

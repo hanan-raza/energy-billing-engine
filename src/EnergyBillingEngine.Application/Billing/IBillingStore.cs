@@ -11,10 +11,10 @@ public interface IBillingStore
     /// <summary>All levy rates valid on at least one day of <paramref name="period"/>.</summary>
     Task<IReadOnlyList<Levy>> GetLeviesAsync(BillingPeriod period, CancellationToken cancellationToken);
 
-    /// <summary>True if an invoice of <paramref name="contract"/> already covers a day of <paramref name="period"/>.</summary>
+    /// <summary>True if a valid invoice of <paramref name="contract"/> already covers a day of <paramref name="period"/>; cancelled invoices and credit notes do not count.</summary>
     Task<bool> IsBilledAsync(Contract contract, BillingPeriod period, CancellationToken cancellationToken);
 
-    /// <summary>The invoice with its lines and contract, or <c>null</c>.</summary>
+    /// <summary>The invoice with its lines, its contract and, for a credit note, the cancelled invoice (without lines), or <c>null</c>.</summary>
     Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken);
 
     /// <summary>The customer, or <c>null</c>.</summary>
@@ -25,4 +25,8 @@ public interface IBillingStore
 
     /// <summary>Saves a new invoice with its lines.</summary>
     Task AddInvoiceAsync(Invoice invoice, CancellationToken cancellationToken);
+
+    /// <summary>Saves a new credit note and the cancelled status of the invoice it cancels, in one transaction.</summary>
+    /// <exception cref="InvoiceStatusException">The invoice was cancelled concurrently by another request.</exception>
+    Task SaveCancellationAsync(Invoice creditNote, CancellationToken cancellationToken);
 }

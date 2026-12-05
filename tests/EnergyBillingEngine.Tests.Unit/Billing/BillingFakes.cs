@@ -3,7 +3,7 @@ using EnergyBillingEngine.Domain;
 
 namespace EnergyBillingEngine.Tests.Unit.Billing;
 
-/// <summary>An in-memory <see cref="IBillingStore"/>; entities keep <c>Guid.Empty</c> keys, so lookups use references.</summary>
+/// <summary>An in-memory <see cref="IBillingStore"/>; saved invoices get a new key like a database row; other entities keep <c>Guid.Empty</c>, so lookups use references.</summary>
 internal sealed class InMemoryBillingStore : IBillingStore
 {
     private int _lastNumber;
@@ -22,7 +22,7 @@ internal sealed class InMemoryBillingStore : IBillingStore
             [.. Levies.Where(l => l.ValidFrom <= period.End && (l.ValidTo is null || l.ValidTo >= period.Start))]);
 
     public Task<bool> IsBilledAsync(Contract contract, BillingPeriod period, CancellationToken cancellationToken) =>
-        Task.FromResult(Invoices.Any(i => i.Contract == contract && i.Period.Intersect(period) is not null));
+        Task.FromResult(Invoices.Any(i => i.Contract == contract && i.Type == InvoiceType.Invoice && i.Status != InvoiceStatus.Cancelled && i.Period.Intersect(period) is not null));
 
     public Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Invoices.SingleOrDefault(i => i.Id == id));
@@ -35,9 +35,21 @@ internal sealed class InMemoryBillingStore : IBillingStore
 
     public Task AddInvoiceAsync(Invoice invoice, CancellationToken cancellationToken)
     {
+        AssignKey(invoice);
         Invoices.Add(invoice);
         return Task.CompletedTask;
     }
+
+    public Task SaveCancellationAsync(Invoice creditNote, CancellationToken cancellationToken)
+    {
+        AssignKey(creditNote);
+        Invoices.Add(creditNote);
+        return Task.CompletedTask;
+    }
+
+    // EF Core generates the key when the entity is added; the setter is private, as in the domain.
+    private static void AssignKey(Invoice invoice) =>
+        typeof(Invoice).GetProperty(nameof(Invoice.Id))!.SetValue(invoice, Guid.NewGuid());
 }
 
 internal sealed class FakeMeterData : IMeterDataSource
@@ -55,4 +67,15 @@ internal sealed class FakeMeterData : IMeterDataSource
             yield return new QuarterHourValue(start, kwhPerQuarterHour);
         }
     }
+}
+
+/// <summary>A clock that stands still, so invoice dates are known in advance.</summary>
+internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
+{
+    /// <summary>2 April 2030, 08:00 German summer time: the day after a March billing run.</summary>
+    public static FixedTime April2 { get; } = new(new DateTimeOffset(2030, 4, 2, 8, 0, 0, TimeSpan.FromHours(2)));
+
+    public DateTimeOffset Now { get; } = now;
+
+    public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
 }

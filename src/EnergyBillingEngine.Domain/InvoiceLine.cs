@@ -49,6 +49,25 @@ public sealed class InvoiceLine
     /// </summary>
     public CalculationNode? Calculation { get; private set; }
 
+    /// <summary>
+    /// The same line with the opposite quantity, for a credit note. The unit price keeps its sign, so the line
+    /// still reads "quantity × price"; rounding half away from zero is symmetric, so the amount is exactly −<see cref="Amount"/>.
+    /// </summary>
+    internal InvoiceLine Reversed(string invoiceNumber)
+    {
+        // The reversed line keeps the whole derivation of the original quantity and price, so it can be explained too.
+        var quantity = Calculation?.Inputs[0] ?? CalculationNode.Input("Quantity", Quantity, Unit);
+        var reversed = CalculationNode.Computed(
+            $"{quantity.Label}, reversed", -Quantity, Unit, $"−1 × quantity of line {Position} on invoice {invoiceNumber}", quantity);
+        var line = new InvoiceLine(Position, Type, Description, -Quantity, Unit, UnitPrice, reversed, Calculation?.Inputs[1]);
+        if (line.Amount != -Amount)
+        {
+            throw new InvalidOperationException($"Reversed line {Position} gives {line.Amount}, expected {-Amount}.");
+        }
+
+        return line;
+    }
+
     // An explanation that does not end in the billed number would be worse than none.
     private static void EnsureExplains(CalculationNode trace, decimal value, string parameterName)
     {

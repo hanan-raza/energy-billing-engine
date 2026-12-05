@@ -17,6 +17,16 @@ public sealed class GermanCalendarTests
         GermanCalendar.LengthOf(new DateOnly(year, month, day)).ShouldBe(TimeSpan.FromHours(hours));
     }
 
+    [Theory]
+    [InlineData("2030-03-31T22:30:00Z", 2030, 4, 1)]
+    [InlineData("2030-03-31T21:59:59Z", 2030, 3, 31)]
+    [InlineData("2030-12-31T22:59:59Z", 2030, 12, 31)]
+    [InlineData("2030-12-31T23:00:00Z", 2031, 1, 1)]
+    public void The_german_day_of_an_instant_follows_local_midnight(string instant, int year, int month, int day)
+    {
+        GermanCalendar.DayOf(DateTimeOffset.Parse(instant, System.Globalization.CultureInfo.InvariantCulture)).ShouldBe(new DateOnly(year, month, day));
+    }
+
     [Fact]
     public void Midnight_carries_the_offset_of_winter_or_summer_time()
     {

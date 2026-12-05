@@ -16,6 +16,16 @@ internal sealed class InvoiceConfiguration : IEntityTypeConfiguration<Invoice>
 
         builder.Property(i => i.Currency).HasMaxLength(3).IsFixedLength().IsUnicode(false);
 
+        builder.Property(i => i.Type).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+        builder.Property(i => i.Status).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
+
+        // One-to-one: the unique index on CancelledInvoiceId lets the database refuse a second credit note for the
+        // same invoice, even when two cancellations run at the same time.
+        builder.HasOne(i => i.CancelledInvoice)
+            .WithOne()
+            .HasForeignKey<Invoice>(i => i.CancelledInvoiceId)
+            .OnDelete(DeleteBehavior.Restrict);
+
         builder.ComplexProperty(i => i.Period, period =>
         {
             period.Property(p => p.Start).HasColumnName("PeriodStart");

@@ -20,6 +20,9 @@ public static class GermanCalendar
         return new DateTimeOffset(midnight, TimeZone.GetUtcOffset(midnight));
     }
 
+    /// <summary>The German calendar day of <paramref name="instant"/>, e.g. 2030-04-01 for 2030-03-31 23:30 UTC (+02:00 in summer).</summary>
+    public static DateOnly DayOf(DateTimeOffset instant) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(instant, TimeZone).DateTime);
+
     /// <summary>Length of the local day: 23 hours on the last Sunday of March, 25 on the last Sunday of October.</summary>
     public static TimeSpan LengthOf(DateOnly day) => StartOfDay(day.AddDays(1)) - StartOfDay(day);
 }
