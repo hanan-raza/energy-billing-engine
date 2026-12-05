@@ -72,6 +72,34 @@ public sealed class InvoicesController(BillingService billing, IBillingStore sto
             ? Ok(InvoiceView.From(invoice))
             : Problem(statusCode: StatusCodes.Status404NotFound, title: "Unknown invoice", detail: $"No invoice with key {id}.");
 
+    /// <summary>Cancels an issued invoice (Storno) and returns the credit note that reverses it.</summary>
+    /// <remarks>
+    /// The invoice is not changed or deleted, only marked cancelled; the credit note carries every line with the
+    /// opposite sign, so both together add up to zero. The billed period is then free for a corrected invoice.
+    /// </remarks>
+    /// <param name="id">Technical key of the invoice to cancel.</param>
+    /// <param name="cancellationToken">Aborts the request.</param>
+    /// <response code="201">The credit note; <c>Location</c> points to it.</response>
+    /// <response code="404">No invoice with this key.</response>
+    /// <response code="409">The invoice is already cancelled, still a draft, or itself a credit note.</response>
+    [HttpPost("{id:guid}/cancel")]
+    [ProducesResponseType<InvoiceView>(StatusCodes.Status201Created)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Cancel(Guid id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await billing.CancelAsync(id, cancellationToken) is { } creditNote
+                ? CreatedAtAction(nameof(Get), new { id = creditNote.Id }, InvoiceView.From(creditNote))
+                : Problem(statusCode: StatusCodes.Status404NotFound, title: "Unknown invoice", detail: $"No invoice with key {id}.");
+        }
+        catch (InvoiceStatusException ex)
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict, title: "The invoice cannot be cancelled", detail: ex.Message);
+        }
+    }
+
     /// <summary>Returns the invoice as a printable PDF (A4).</summary>
     /// <remarks>
     /// Rendered on request from the stored invoice, so it always shows the saved amounts. GET rather than POST:

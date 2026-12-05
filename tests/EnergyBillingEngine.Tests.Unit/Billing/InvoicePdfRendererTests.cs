@@ -108,6 +108,47 @@ public sealed class InvoicePdfRendererTests
     }
 
     [Fact]
+    public async Task The_invoice_date_is_printed()
+    {
+        var text = Text(_renderer.Render(await BillMarchAsync(), Customer));
+
+        text.ShouldContain("INVOICE");
+        text.ShouldContain("Date 2030-04-02");
+        text.ShouldContain("Amount due 169.91 EUR");
+        text.ShouldNotContain("CANCELLED");
+    }
+
+    [Fact]
+    public async Task A_credit_note_prints_as_such_with_negative_amounts()
+    {
+        var invoice = await BillMarchAsync();
+        var creditNote = invoice.Cancel("R-0000000002", new DateOnly(2030, 4, 9));
+
+        var text = Text(_renderer.Render(creditNote, Customer));
+
+        text.ShouldContain("CREDIT NOTE");
+        text.ShouldContain("Credit note number R-0000000002");
+        text.ShouldContain("Date 2030-04-09");
+        text.ShouldContain("Cancels invoice R-0000000001");
+        text.ShouldContain("-15 days 0.328767 -4.93");
+        text.ShouldContain("Net total -142.78 EUR");
+        text.ShouldContain("Amount credited -169.91 EUR");
+        text.ShouldNotContain("Amount due");
+    }
+
+    [Fact]
+    public async Task A_cancelled_invoice_is_marked_when_printed_again()
+    {
+        var invoice = await BillMarchAsync();
+        invoice.Cancel("R-0000000002", new DateOnly(2030, 4, 9));
+
+        var text = Text(_renderer.Render(invoice, Customer));
+
+        text.ShouldContain("CANCELLED");
+        text.ShouldContain("Amount due 169.91 EUR");
+    }
+
+    [Fact]
     public void An_invoice_without_vat_is_not_printed()
     {
         var invoice = new Invoice("R-0000000003", Sign(), BillingPeriod.Month(2030, 3));

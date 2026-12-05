@@ -6,6 +6,10 @@ namespace EnergyBillingEngine.Api.Billing;
 /// <param name="Id">Technical key, used in the URLs of this API.</param>
 /// <param name="InvoiceNumber">Invoice number printed on the invoice (Rechnungsnummer).</param>
 /// <param name="ContractNumber">The billed contract.</param>
+/// <param name="Type">Invoice or credit note (Stornorechnung).</param>
+/// <param name="Status">Draft, Issued or Cancelled.</param>
+/// <param name="IssuedOn">Invoice date; <c>null</c> for a draft or an invoice issued before dates were recorded.</param>
+/// <param name="CancelledInvoiceNumber">For a credit note, the number of the invoice it cancels.</param>
 /// <param name="PeriodStart">First billed day.</param>
 /// <param name="PeriodEnd">Last billed day, inclusive.</param>
 /// <param name="Currency">ISO 4217 currency of all amounts.</param>
@@ -17,6 +21,10 @@ public sealed record InvoiceView(
     Guid Id,
     string InvoiceNumber,
     string ContractNumber,
+    InvoiceType Type,
+    InvoiceStatus Status,
+    DateOnly? IssuedOn,
+    string? CancelledInvoiceNumber,
     DateOnly PeriodStart,
     DateOnly PeriodEnd,
     string Currency,
@@ -25,12 +33,14 @@ public sealed record InvoiceView(
     decimal GrossTotal,
     IReadOnlyList<InvoiceLineView> Lines)
 {
-    /// <summary>The view of a loaded invoice; its contract must be loaded.</summary>
+    /// <summary>The view of a loaded invoice; its contract and, for a credit note, the cancelled invoice must be loaded.</summary>
     public static InvoiceView From(Invoice invoice)
     {
         ArgumentNullException.ThrowIfNull(invoice);
         return new InvoiceView(
-            invoice.Id, invoice.InvoiceNumber, invoice.Contract.ContractNumber, invoice.Period.Start, invoice.Period.End,
+            invoice.Id, invoice.InvoiceNumber, invoice.Contract.ContractNumber,
+            invoice.Type, invoice.Status, invoice.IssuedOn, invoice.CancelledInvoice?.InvoiceNumber,
+            invoice.Period.Start, invoice.Period.End,
             invoice.Currency, invoice.NetTotal.Amount, invoice.VatTotal.Amount, invoice.GrossTotal.Amount,
             [.. invoice.Lines.Select(l => new InvoiceLineView(l.Position, l.Type, l.Description, l.Quantity, l.Unit, l.UnitPrice.Amount, l.Amount.Amount))]);
     }

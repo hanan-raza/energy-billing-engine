@@ -70,8 +70,25 @@ internal sealed class InvoicePdfRenderer : IInvoicePdfRenderer
 
             row.RelativeItem().AlignRight().Column(facts =>
             {
-                facts.Item().AlignRight().Text("INVOICE").FontSize(18).SemiBold();
-                facts.Item().AlignRight().Text($"Invoice number {invoice.InvoiceNumber}");
+                var creditNote = invoice.Type == InvoiceType.CreditNote;
+                facts.Item().AlignRight().Text(creditNote ? "CREDIT NOTE" : "INVOICE").FontSize(18).SemiBold();
+                facts.Item().AlignRight().Text($"{(creditNote ? "Credit note" : "Invoice")} number {invoice.InvoiceNumber}");
+                if (invoice.IssuedOn is { } issuedOn)
+                {
+                    facts.Item().AlignRight().Text($"Date {Day(issuedOn)}");
+                }
+
+                if (invoice.CancelledInvoice is { } cancelled)
+                {
+                    facts.Item().AlignRight().Text($"Cancels invoice {cancelled.InvoiceNumber}").SemiBold();
+                }
+
+                if (invoice.Status == InvoiceStatus.Cancelled)
+                {
+                    // A re-printed copy must not look payable.
+                    facts.Item().AlignRight().Text("CANCELLED").FontColor(Colors.Red.Darken2).SemiBold();
+                }
+
                 facts.Item().AlignRight().Text($"Billing period {Day(invoice.Period.Start)} to {Day(invoice.Period.End)}");
             });
         });
@@ -148,7 +165,7 @@ internal sealed class InvoicePdfRenderer : IInvoicePdfRenderer
         {
             column.Item().Element(row => TotalRow(row, "Net total", invoice.NetTotal, bold: false));
             column.Item().Element(row => TotalRow(row, vat.Description, invoice.VatTotal, bold: false));
-            column.Item().BorderTop(1).PaddingTop(3).Element(row => TotalRow(row, "Amount due", invoice.GrossTotal, bold: true));
+            column.Item().BorderTop(1).PaddingTop(3).Element(row => TotalRow(row, invoice.Type == InvoiceType.CreditNote ? "Amount credited" : "Amount due", invoice.GrossTotal, bold: true));
         });
     }
 
