@@ -1,0 +1,278 @@
+{
+  "type": "Invoice",
+  "status": "Issued",
+  "issuedOn": "2044-11-03",
+  "periodStart": "2044-10-01",
+  "periodEnd": "2044-10-31",
+  "currency": "EUR",
+  "netTotal": 158.68,
+  "vatTotal": 30.15,
+  "grossTotal": 188.83,
+  "lines": [
+    {
+      "position": 1,
+      "type": "BasePrice",
+      "description": "Base price Night saver, 2044-10-01 to 2044-10-31",
+      "quantity": 31,
+      "unit": "days",
+      "unitPrice": 0.410959,
+      "amount": 12.74
+    },
+    {
+      "position": 2,
+      "type": "Energy",
+      "description": "Energy Night saver, 2044-10-01 to 2044-10-31",
+      "quantity": 280.24,
+      "unit": "kWh",
+      "unitPrice": 0.32,
+      "amount": 89.68
+    },
+    {
+      "position": 3,
+      "type": "Energy",
+      "description": "Energy NT Night saver, 2044-10-01 to 2044-10-31",
+      "quantity": 67.2,
+      "unit": "kWh",
+      "unitPrice": 0.24,
+      "amount": 16.13
+    },
+    {
+      "position": 4,
+      "type": "Levy",
+      "description": "Network fee, 2044-10-01 to 2044-10-31",
+      "quantity": 347.44,
+      "unit": "kWh",
+      "unitPrice": 0.095,
+      "amount": 33.01
+    },
+    {
+      "position": 5,
+      "type": "Levy",
+      "description": "Electricity tax, 2044-10-01 to 2044-10-31",
+      "quantity": 347.44,
+      "unit": "kWh",
+      "unitPrice": 0.0205,
+      "amount": 7.12
+    },
+    {
+      "position": 6,
+      "type": "Vat",
+      "description": "VAT 19 %",
+      "quantity": 158.68,
+      "unit": "EUR",
+      "unitPrice": 0.19,
+      "amount": 30.15
+    }
+  ],
+  "explanation": {
+    "label": "Invoice <invoice number>, gross total",
+    "result": 188.83,
+    "unit": "EUR",
+    "formula": "Net total + VAT",
+    "inputs": [
+      {
+        "label": "Net total",
+        "result": 158.68,
+        "unit": "EUR",
+        "formula": "Sum of the net line amounts",
+        "inputs": [
+          {
+            "label": "Base price Night saver, 2044-10-01 to 2044-10-31",
+            "result": 12.74,
+            "unit": "EUR",
+            "formula": "Days 2044-10-01 to 2044-10-31 × Base price per day, Night saver, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Days 2044-10-01 to 2044-10-31",
+                "result": 31,
+                "unit": "days"
+              },
+              {
+                "label": "Base price per day, Night saver",
+                "result": 0.410959,
+                "unit": "EUR/day",
+                "formula": "Base price per year, Night saver ÷ Days per year, rounded half away from zero to 6 decimals",
+                "inputs": [
+                  {
+                    "label": "Base price per year, Night saver",
+                    "result": 150,
+                    "unit": "EUR/year"
+                  },
+                  {
+                    "label": "Days per year",
+                    "result": 365,
+                    "unit": "days"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Energy Night saver, 2044-10-01 to 2044-10-31",
+            "result": 89.68,
+            "unit": "EUR",
+            "formula": "Consumption, 2044-10-01 to 2044-10-31 × Energy price, Night saver, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption, 2044-10-01 to 2044-10-31",
+                "result": 280.24,
+                "unit": "kWh",
+                "formula": "Sum of 1984 quarter-hour values from meter-data-service outside the time-of-use bands",
+                "inputs": []
+              },
+              {
+                "label": "Energy price, Night saver",
+                "result": 0.32,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Energy NT Night saver, 2044-10-01 to 2044-10-31",
+            "result": 16.13,
+            "unit": "EUR",
+            "formula": "Consumption NT, 2044-10-01 to 2044-10-31 × Energy price NT, Night saver, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption NT, 2044-10-01 to 2044-10-31",
+                "result": 67.2,
+                "unit": "kWh",
+                "formula": "Sum of 996 quarter-hour values from meter-data-service from 22:00 to 06:00",
+                "inputs": []
+              },
+              {
+                "label": "Energy price NT, Night saver",
+                "result": 0.24,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Network fee, 2044-10-01 to 2044-10-31",
+            "result": 33.01,
+            "unit": "EUR",
+            "formula": "Consumption 2044-10-01 to 2044-10-31 × Network fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2044-10-01 to 2044-10-31",
+                "result": 347.44,
+                "unit": "kWh",
+                "formula": "Sum of the energy quantities",
+                "inputs": [
+                  {
+                    "label": "Consumption, 2044-10-01 to 2044-10-31",
+                    "result": 280.24,
+                    "unit": "kWh",
+                    "formula": "Sum of 1984 quarter-hour values from meter-data-service outside the time-of-use bands",
+                    "inputs": []
+                  },
+                  {
+                    "label": "Consumption NT, 2044-10-01 to 2044-10-31",
+                    "result": 67.2,
+                    "unit": "kWh",
+                    "formula": "Sum of 996 quarter-hour values from meter-data-service from 22:00 to 06:00",
+                    "inputs": []
+                  }
+                ]
+              },
+              {
+                "label": "Network fee rate",
+                "result": 0.095,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Electricity tax, 2044-10-01 to 2044-10-31",
+            "result": 7.12,
+            "unit": "EUR",
+            "formula": "Consumption 2044-10-01 to 2044-10-31 × Electricity tax rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2044-10-01 to 2044-10-31",
+                "result": 347.44,
+                "unit": "kWh",
+                "formula": "Sum of the energy quantities",
+                "inputs": [
+                  {
+                    "label": "Consumption, 2044-10-01 to 2044-10-31",
+                    "result": 280.24,
+                    "unit": "kWh",
+                    "formula": "Sum of 1984 quarter-hour values from meter-data-service outside the time-of-use bands",
+                    "inputs": []
+                  },
+                  {
+                    "label": "Consumption NT, 2044-10-01 to 2044-10-31",
+                    "result": 67.2,
+                    "unit": "kWh",
+                    "formula": "Sum of 996 quarter-hour values from meter-data-service from 22:00 to 06:00",
+                    "inputs": []
+                  }
+                ]
+              },
+              {
+                "label": "Electricity tax rate",
+                "result": 0.0205,
+                "unit": "EUR/kWh"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "VAT 19 %",
+        "result": 30.15,
+        "unit": "EUR",
+        "formula": "Net total × VAT rate 19 %, rounded half away from zero to cents",
+        "inputs": [
+          {
+            "label": "Net total",
+            "result": 158.68,
+            "unit": "EUR",
+            "formula": "Sum of the net line amounts",
+            "inputs": [
+              {
+                "label": "Line 1: Base price Night saver, 2044-10-01 to 2044-10-31",
+                "result": 12.74,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 2: Energy Night saver, 2044-10-01 to 2044-10-31",
+                "result": 89.68,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 3: Energy NT Night saver, 2044-10-01 to 2044-10-31",
+                "result": 16.13,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 4: Network fee, 2044-10-01 to 2044-10-31",
+                "result": 33.01,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 5: Electricity tax, 2044-10-01 to 2044-10-31",
+                "result": 7.12,
+                "unit": "EUR"
+              }
+            ]
+          },
+          {
+            "label": "VAT rate 19 %",
+            "result": 0.19,
+            "unit": "factor",
+            "formula": "VAT rate in percent ÷ 100",
+            "inputs": [
+              {
+                "label": "VAT rate in percent",
+                "result": 19,
+                "unit": "%"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

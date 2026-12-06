@@ -1,0 +1,461 @@
+{
+  "type": "Invoice",
+  "status": "Issued",
+  "issuedOn": "2046-02-03",
+  "periodStart": "2045-11-10",
+  "periodEnd": "2046-01-31",
+  "currency": "EUR",
+  "netTotal": 194.22,
+  "vatTotal": 13.6,
+  "grossTotal": 207.82,
+  "lines": [
+    {
+      "position": 1,
+      "type": "BasePrice",
+      "description": "Base price Comfort, 2045-11-10 to 2046-01-31",
+      "quantity": 83,
+      "unit": "days",
+      "unitPrice": 0.271233,
+      "amount": 22.51
+    },
+    {
+      "position": 2,
+      "type": "Energy",
+      "description": "Energy Comfort, 2045-11-10 to 2046-01-31",
+      "quantity": 1234.25,
+      "unit": "kWh",
+      "unitPrice": 0.115,
+      "amount": 141.94
+    },
+    {
+      "position": 3,
+      "type": "Levy",
+      "description": "Network fee, 2045-11-10 to 2045-12-31",
+      "quantity": 773.26506,
+      "unit": "kWh",
+      "unitPrice": 0.0175,
+      "amount": 13.53
+    },
+    {
+      "position": 4,
+      "type": "Levy",
+      "description": "Network fee, 2046-01-01 to 2046-01-31",
+      "quantity": 460.98494,
+      "unit": "kWh",
+      "unitPrice": 0.0189,
+      "amount": 8.71
+    },
+    {
+      "position": 5,
+      "type": "Levy",
+      "description": "Concession fee, 2045-11-10 to 2045-12-31",
+      "quantity": 773.26506,
+      "unit": "kWh",
+      "unitPrice": 0.0061,
+      "amount": 4.72
+    },
+    {
+      "position": 6,
+      "type": "Levy",
+      "description": "Concession fee, 2046-01-01 to 2046-01-31",
+      "quantity": 460.98494,
+      "unit": "kWh",
+      "unitPrice": 0.0061,
+      "amount": 2.81
+    },
+    {
+      "position": 7,
+      "type": "Vat",
+      "description": "VAT 7 %",
+      "quantity": 194.22,
+      "unit": "EUR",
+      "unitPrice": 0.07,
+      "amount": 13.6
+    }
+  ],
+  "explanation": {
+    "label": "Invoice <invoice number>, gross total",
+    "result": 207.82,
+    "unit": "EUR",
+    "formula": "Net total + VAT",
+    "inputs": [
+      {
+        "label": "Net total",
+        "result": 194.22,
+        "unit": "EUR",
+        "formula": "Sum of the net line amounts",
+        "inputs": [
+          {
+            "label": "Base price Comfort, 2045-11-10 to 2046-01-31",
+            "result": 22.51,
+            "unit": "EUR",
+            "formula": "Days 2045-11-10 to 2046-01-31 × Base price per day, Comfort, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Days 2045-11-10 to 2046-01-31",
+                "result": 83,
+                "unit": "days"
+              },
+              {
+                "label": "Base price per day, Comfort",
+                "result": 0.271233,
+                "unit": "EUR/day",
+                "formula": "Base price per year, Comfort ÷ Days per year, rounded half away from zero to 6 decimals",
+                "inputs": [
+                  {
+                    "label": "Base price per year, Comfort",
+                    "result": 99,
+                    "unit": "EUR/year"
+                  },
+                  {
+                    "label": "Days per year",
+                    "result": 365,
+                    "unit": "days"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Energy Comfort, 2045-11-10 to 2046-01-31",
+            "result": 141.94,
+            "unit": "EUR",
+            "formula": "Consumption 2045-11-10 to 2046-01-31 × Energy price, Comfort, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2045-11-10 to 2046-01-31",
+                "result": 1234.25,
+                "unit": "kWh",
+                "formula": "End reading − Start reading",
+                "inputs": [
+                  {
+                    "label": "Start reading 2045-11-10 00:00",
+                    "result": 5000.5,
+                    "unit": "kWh"
+                  },
+                  {
+                    "label": "End reading 2046-01-31 24:00",
+                    "result": 6234.75,
+                    "unit": "kWh"
+                  }
+                ]
+              },
+              {
+                "label": "Energy price, Comfort",
+                "result": 0.115,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Network fee, 2045-11-10 to 2045-12-31",
+            "result": 13.53,
+            "unit": "EUR",
+            "formula": "Consumption 2045-11-10 to 2045-12-31 × Network fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2045-11-10 to 2045-12-31",
+                "result": 773.26506,
+                "unit": "kWh",
+                "formula": "Consumption 2045-11-10 to 2046-01-31 × Days 2045-11-10 to 2045-12-31 ÷ Days 2045-11-10 to 2046-01-31, rounded half away from zero to 5 decimals",
+                "inputs": [
+                  {
+                    "label": "Consumption 2045-11-10 to 2046-01-31",
+                    "result": 1234.25,
+                    "unit": "kWh",
+                    "formula": "End reading − Start reading",
+                    "inputs": [
+                      {
+                        "label": "Start reading 2045-11-10 00:00",
+                        "result": 5000.5,
+                        "unit": "kWh"
+                      },
+                      {
+                        "label": "End reading 2046-01-31 24:00",
+                        "result": 6234.75,
+                        "unit": "kWh"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "Days 2045-11-10 to 2045-12-31",
+                    "result": 52,
+                    "unit": "days"
+                  },
+                  {
+                    "label": "Days 2045-11-10 to 2046-01-31",
+                    "result": 83,
+                    "unit": "days"
+                  }
+                ]
+              },
+              {
+                "label": "Network fee rate",
+                "result": 0.0175,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Network fee, 2046-01-01 to 2046-01-31",
+            "result": 8.71,
+            "unit": "EUR",
+            "formula": "Consumption 2046-01-01 to 2046-01-31 × Network fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2046-01-01 to 2046-01-31",
+                "result": 460.98494,
+                "unit": "kWh",
+                "formula": "Consumption 2045-11-10 to 2046-01-31 − Consumption 2045-11-10 to 2045-12-31",
+                "inputs": [
+                  {
+                    "label": "Consumption 2045-11-10 to 2046-01-31",
+                    "result": 1234.25,
+                    "unit": "kWh",
+                    "formula": "End reading − Start reading",
+                    "inputs": [
+                      {
+                        "label": "Start reading 2045-11-10 00:00",
+                        "result": 5000.5,
+                        "unit": "kWh"
+                      },
+                      {
+                        "label": "End reading 2046-01-31 24:00",
+                        "result": 6234.75,
+                        "unit": "kWh"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "Consumption 2045-11-10 to 2045-12-31",
+                    "result": 773.26506,
+                    "unit": "kWh",
+                    "formula": "Consumption 2045-11-10 to 2046-01-31 × Days 2045-11-10 to 2045-12-31 ÷ Days 2045-11-10 to 2046-01-31, rounded half away from zero to 5 decimals",
+                    "inputs": [
+                      {
+                        "label": "Consumption 2045-11-10 to 2046-01-31",
+                        "result": 1234.25,
+                        "unit": "kWh",
+                        "formula": "End reading − Start reading",
+                        "inputs": [
+                          {
+                            "label": "Start reading 2045-11-10 00:00",
+                            "result": 5000.5,
+                            "unit": "kWh"
+                          },
+                          {
+                            "label": "End reading 2046-01-31 24:00",
+                            "result": 6234.75,
+                            "unit": "kWh"
+                          }
+                        ]
+                      },
+                      {
+                        "label": "Days 2045-11-10 to 2045-12-31",
+                        "result": 52,
+                        "unit": "days"
+                      },
+                      {
+                        "label": "Days 2045-11-10 to 2046-01-31",
+                        "result": 83,
+                        "unit": "days"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "Network fee rate",
+                "result": 0.0189,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Concession fee, 2045-11-10 to 2045-12-31",
+            "result": 4.72,
+            "unit": "EUR",
+            "formula": "Consumption 2045-11-10 to 2045-12-31 × Concession fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2045-11-10 to 2045-12-31",
+                "result": 773.26506,
+                "unit": "kWh",
+                "formula": "Consumption 2045-11-10 to 2046-01-31 × Days 2045-11-10 to 2045-12-31 ÷ Days 2045-11-10 to 2046-01-31, rounded half away from zero to 5 decimals",
+                "inputs": [
+                  {
+                    "label": "Consumption 2045-11-10 to 2046-01-31",
+                    "result": 1234.25,
+                    "unit": "kWh",
+                    "formula": "End reading − Start reading",
+                    "inputs": [
+                      {
+                        "label": "Start reading 2045-11-10 00:00",
+                        "result": 5000.5,
+                        "unit": "kWh"
+                      },
+                      {
+                        "label": "End reading 2046-01-31 24:00",
+                        "result": 6234.75,
+                        "unit": "kWh"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "Days 2045-11-10 to 2045-12-31",
+                    "result": 52,
+                    "unit": "days"
+                  },
+                  {
+                    "label": "Days 2045-11-10 to 2046-01-31",
+                    "result": 83,
+                    "unit": "days"
+                  }
+                ]
+              },
+              {
+                "label": "Concession fee rate",
+                "result": 0.0061,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Concession fee, 2046-01-01 to 2046-01-31",
+            "result": 2.81,
+            "unit": "EUR",
+            "formula": "Consumption 2046-01-01 to 2046-01-31 × Concession fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2046-01-01 to 2046-01-31",
+                "result": 460.98494,
+                "unit": "kWh",
+                "formula": "Consumption 2045-11-10 to 2046-01-31 − Consumption 2045-11-10 to 2045-12-31",
+                "inputs": [
+                  {
+                    "label": "Consumption 2045-11-10 to 2046-01-31",
+                    "result": 1234.25,
+                    "unit": "kWh",
+                    "formula": "End reading − Start reading",
+                    "inputs": [
+                      {
+                        "label": "Start reading 2045-11-10 00:00",
+                        "result": 5000.5,
+                        "unit": "kWh"
+                      },
+                      {
+                        "label": "End reading 2046-01-31 24:00",
+                        "result": 6234.75,
+                        "unit": "kWh"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "Consumption 2045-11-10 to 2045-12-31",
+                    "result": 773.26506,
+                    "unit": "kWh",
+                    "formula": "Consumption 2045-11-10 to 2046-01-31 × Days 2045-11-10 to 2045-12-31 ÷ Days 2045-11-10 to 2046-01-31, rounded half away from zero to 5 decimals",
+                    "inputs": [
+                      {
+                        "label": "Consumption 2045-11-10 to 2046-01-31",
+                        "result": 1234.25,
+                        "unit": "kWh",
+                        "formula": "End reading − Start reading",
+                        "inputs": [
+                          {
+                            "label": "Start reading 2045-11-10 00:00",
+                            "result": 5000.5,
+                            "unit": "kWh"
+                          },
+                          {
+                            "label": "End reading 2046-01-31 24:00",
+                            "result": 6234.75,
+                            "unit": "kWh"
+                          }
+                        ]
+                      },
+                      {
+                        "label": "Days 2045-11-10 to 2045-12-31",
+                        "result": 52,
+                        "unit": "days"
+                      },
+                      {
+                        "label": "Days 2045-11-10 to 2046-01-31",
+                        "result": 83,
+                        "unit": "days"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "Concession fee rate",
+                "result": 0.0061,
+                "unit": "EUR/kWh"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "VAT 7 %",
+        "result": 13.6,
+        "unit": "EUR",
+        "formula": "Net total × VAT rate 7 %, rounded half away from zero to cents",
+        "inputs": [
+          {
+            "label": "Net total",
+            "result": 194.22,
+            "unit": "EUR",
+            "formula": "Sum of the net line amounts",
+            "inputs": [
+              {
+                "label": "Line 1: Base price Comfort, 2045-11-10 to 2046-01-31",
+                "result": 22.51,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 2: Energy Comfort, 2045-11-10 to 2046-01-31",
+                "result": 141.94,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 3: Network fee, 2045-11-10 to 2045-12-31",
+                "result": 13.53,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 4: Network fee, 2046-01-01 to 2046-01-31",
+                "result": 8.71,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 5: Concession fee, 2045-11-10 to 2045-12-31",
+                "result": 4.72,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 6: Concession fee, 2046-01-01 to 2046-01-31",
+                "result": 2.81,
+                "unit": "EUR"
+              }
+            ]
+          },
+          {
+            "label": "VAT rate 7 %",
+            "result": 0.07,
+            "unit": "factor",
+            "formula": "VAT rate in percent ÷ 100",
+            "inputs": [
+              {
+                "label": "VAT rate in percent",
+                "result": 7,
+                "unit": "%"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

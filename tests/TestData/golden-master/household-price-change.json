@@ -1,0 +1,534 @@
+{
+  "type": "Invoice",
+  "status": "Issued",
+  "issuedOn": "2043-04-02",
+  "periodStart": "2043-03-01",
+  "periodEnd": "2043-03-31",
+  "currency": "EUR",
+  "netTotal": 151.86,
+  "vatTotal": 28.85,
+  "grossTotal": 180.71,
+  "lines": [
+    {
+      "position": 1,
+      "type": "BasePrice",
+      "description": "Base price Basic, 2043-03-01 to 2043-03-15",
+      "quantity": 15,
+      "unit": "days",
+      "unitPrice": 0.328767,
+      "amount": 4.93
+    },
+    {
+      "position": 2,
+      "type": "Energy",
+      "description": "Energy Basic, 2043-03-01 to 2043-03-15",
+      "quantity": 150.19355,
+      "unit": "kWh",
+      "unitPrice": 0.3,
+      "amount": 45.06
+    },
+    {
+      "position": 3,
+      "type": "BasePrice",
+      "description": "Base price Basic 2, 2043-03-16 to 2043-03-31",
+      "quantity": 16,
+      "unit": "days",
+      "unitPrice": 0.361644,
+      "amount": 5.79
+    },
+    {
+      "position": 4,
+      "type": "Energy",
+      "description": "Energy Basic 2, 2043-03-16 to 2043-03-31",
+      "quantity": 160.20645,
+      "unit": "kWh",
+      "unitPrice": 0.33,
+      "amount": 52.87
+    },
+    {
+      "position": 5,
+      "type": "Levy",
+      "description": "Network fee, 2043-03-01 to 2043-03-31",
+      "quantity": 310.4,
+      "unit": "kWh",
+      "unitPrice": 0.0912,
+      "amount": 28.31
+    },
+    {
+      "position": 6,
+      "type": "Levy",
+      "description": "Concession fee, 2043-03-01 to 2043-03-31",
+      "quantity": 310.4,
+      "unit": "kWh",
+      "unitPrice": 0.0166,
+      "amount": 5.15
+    },
+    {
+      "position": 7,
+      "type": "Levy",
+      "description": "Electricity tax, 2043-03-01 to 2043-03-31",
+      "quantity": 310.4,
+      "unit": "kWh",
+      "unitPrice": 0.0205,
+      "amount": 6.36
+    },
+    {
+      "position": 8,
+      "type": "Levy",
+      "description": "CHP surcharge, 2043-03-01 to 2043-03-31",
+      "quantity": 310.4,
+      "unit": "kWh",
+      "unitPrice": 0.00277,
+      "amount": 0.86
+    },
+    {
+      "position": 9,
+      "type": "Levy",
+      "description": "Offshore grid surcharge, 2043-03-01 to 2043-03-31",
+      "quantity": 310.4,
+      "unit": "kWh",
+      "unitPrice": 0.00816,
+      "amount": 2.53
+    },
+    {
+      "position": 10,
+      "type": "Vat",
+      "description": "VAT 19 %",
+      "quantity": 151.86,
+      "unit": "EUR",
+      "unitPrice": 0.19,
+      "amount": 28.85
+    }
+  ],
+  "explanation": {
+    "label": "Invoice <invoice number>, gross total",
+    "result": 180.71,
+    "unit": "EUR",
+    "formula": "Net total + VAT",
+    "inputs": [
+      {
+        "label": "Net total",
+        "result": 151.86,
+        "unit": "EUR",
+        "formula": "Sum of the net line amounts",
+        "inputs": [
+          {
+            "label": "Base price Basic, 2043-03-01 to 2043-03-15",
+            "result": 4.93,
+            "unit": "EUR",
+            "formula": "Days 2043-03-01 to 2043-03-15 × Base price per day, Basic, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Days 2043-03-01 to 2043-03-15",
+                "result": 15,
+                "unit": "days"
+              },
+              {
+                "label": "Base price per day, Basic",
+                "result": 0.328767,
+                "unit": "EUR/day",
+                "formula": "Base price per year, Basic ÷ Days per year, rounded half away from zero to 6 decimals",
+                "inputs": [
+                  {
+                    "label": "Base price per year, Basic",
+                    "result": 120,
+                    "unit": "EUR/year"
+                  },
+                  {
+                    "label": "Days per year",
+                    "result": 365,
+                    "unit": "days"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Energy Basic, 2043-03-01 to 2043-03-15",
+            "result": 45.06,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-01 to 2043-03-15 × Energy price, Basic, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-01 to 2043-03-15",
+                "result": 150.19355,
+                "unit": "kWh",
+                "formula": "Consumption 2043-03-01 to 2043-03-31 × Days 2043-03-01 to 2043-03-15 ÷ Days 2043-03-01 to 2043-03-31, rounded half away from zero to 5 decimals",
+                "inputs": [
+                  {
+                    "label": "Consumption 2043-03-01 to 2043-03-31",
+                    "result": 310.4,
+                    "unit": "kWh",
+                    "formula": "End reading − Start reading",
+                    "inputs": [
+                      {
+                        "label": "Start reading 2043-03-01 00:00",
+                        "result": 10000,
+                        "unit": "kWh"
+                      },
+                      {
+                        "label": "End reading 2043-03-31 24:00",
+                        "result": 10310.4,
+                        "unit": "kWh"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "Days 2043-03-01 to 2043-03-15",
+                    "result": 15,
+                    "unit": "days"
+                  },
+                  {
+                    "label": "Days 2043-03-01 to 2043-03-31",
+                    "result": 31,
+                    "unit": "days"
+                  }
+                ]
+              },
+              {
+                "label": "Energy price, Basic",
+                "result": 0.3,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Base price Basic 2, 2043-03-16 to 2043-03-31",
+            "result": 5.79,
+            "unit": "EUR",
+            "formula": "Days 2043-03-16 to 2043-03-31 × Base price per day, Basic 2, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Days 2043-03-16 to 2043-03-31",
+                "result": 16,
+                "unit": "days"
+              },
+              {
+                "label": "Base price per day, Basic 2",
+                "result": 0.361644,
+                "unit": "EUR/day",
+                "formula": "Base price per year, Basic 2 ÷ Days per year, rounded half away from zero to 6 decimals",
+                "inputs": [
+                  {
+                    "label": "Base price per year, Basic 2",
+                    "result": 132,
+                    "unit": "EUR/year"
+                  },
+                  {
+                    "label": "Days per year",
+                    "result": 365,
+                    "unit": "days"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "label": "Energy Basic 2, 2043-03-16 to 2043-03-31",
+            "result": 52.87,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-16 to 2043-03-31 × Energy price, Basic 2, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-16 to 2043-03-31",
+                "result": 160.20645,
+                "unit": "kWh",
+                "formula": "Consumption 2043-03-01 to 2043-03-31 − Consumption 2043-03-01 to 2043-03-15",
+                "inputs": [
+                  {
+                    "label": "Consumption 2043-03-01 to 2043-03-31",
+                    "result": 310.4,
+                    "unit": "kWh",
+                    "formula": "End reading − Start reading",
+                    "inputs": [
+                      {
+                        "label": "Start reading 2043-03-01 00:00",
+                        "result": 10000,
+                        "unit": "kWh"
+                      },
+                      {
+                        "label": "End reading 2043-03-31 24:00",
+                        "result": 10310.4,
+                        "unit": "kWh"
+                      }
+                    ]
+                  },
+                  {
+                    "label": "Consumption 2043-03-01 to 2043-03-15",
+                    "result": 150.19355,
+                    "unit": "kWh",
+                    "formula": "Consumption 2043-03-01 to 2043-03-31 × Days 2043-03-01 to 2043-03-15 ÷ Days 2043-03-01 to 2043-03-31, rounded half away from zero to 5 decimals",
+                    "inputs": [
+                      {
+                        "label": "Consumption 2043-03-01 to 2043-03-31",
+                        "result": 310.4,
+                        "unit": "kWh",
+                        "formula": "End reading − Start reading",
+                        "inputs": [
+                          {
+                            "label": "Start reading 2043-03-01 00:00",
+                            "result": 10000,
+                            "unit": "kWh"
+                          },
+                          {
+                            "label": "End reading 2043-03-31 24:00",
+                            "result": 10310.4,
+                            "unit": "kWh"
+                          }
+                        ]
+                      },
+                      {
+                        "label": "Days 2043-03-01 to 2043-03-15",
+                        "result": 15,
+                        "unit": "days"
+                      },
+                      {
+                        "label": "Days 2043-03-01 to 2043-03-31",
+                        "result": 31,
+                        "unit": "days"
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "label": "Energy price, Basic 2",
+                "result": 0.33,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Network fee, 2043-03-01 to 2043-03-31",
+            "result": 28.31,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-01 to 2043-03-31 × Network fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-01 to 2043-03-31",
+                "result": 310.4,
+                "unit": "kWh",
+                "formula": "End reading − Start reading",
+                "inputs": [
+                  {
+                    "label": "Start reading 2043-03-01 00:00",
+                    "result": 10000,
+                    "unit": "kWh"
+                  },
+                  {
+                    "label": "End reading 2043-03-31 24:00",
+                    "result": 10310.4,
+                    "unit": "kWh"
+                  }
+                ]
+              },
+              {
+                "label": "Network fee rate",
+                "result": 0.0912,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Concession fee, 2043-03-01 to 2043-03-31",
+            "result": 5.15,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-01 to 2043-03-31 × Concession fee rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-01 to 2043-03-31",
+                "result": 310.4,
+                "unit": "kWh",
+                "formula": "End reading − Start reading",
+                "inputs": [
+                  {
+                    "label": "Start reading 2043-03-01 00:00",
+                    "result": 10000,
+                    "unit": "kWh"
+                  },
+                  {
+                    "label": "End reading 2043-03-31 24:00",
+                    "result": 10310.4,
+                    "unit": "kWh"
+                  }
+                ]
+              },
+              {
+                "label": "Concession fee rate",
+                "result": 0.0166,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Electricity tax, 2043-03-01 to 2043-03-31",
+            "result": 6.36,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-01 to 2043-03-31 × Electricity tax rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-01 to 2043-03-31",
+                "result": 310.4,
+                "unit": "kWh",
+                "formula": "End reading − Start reading",
+                "inputs": [
+                  {
+                    "label": "Start reading 2043-03-01 00:00",
+                    "result": 10000,
+                    "unit": "kWh"
+                  },
+                  {
+                    "label": "End reading 2043-03-31 24:00",
+                    "result": 10310.4,
+                    "unit": "kWh"
+                  }
+                ]
+              },
+              {
+                "label": "Electricity tax rate",
+                "result": 0.0205,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "CHP surcharge, 2043-03-01 to 2043-03-31",
+            "result": 0.86,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-01 to 2043-03-31 × CHP surcharge rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-01 to 2043-03-31",
+                "result": 310.4,
+                "unit": "kWh",
+                "formula": "End reading − Start reading",
+                "inputs": [
+                  {
+                    "label": "Start reading 2043-03-01 00:00",
+                    "result": 10000,
+                    "unit": "kWh"
+                  },
+                  {
+                    "label": "End reading 2043-03-31 24:00",
+                    "result": 10310.4,
+                    "unit": "kWh"
+                  }
+                ]
+              },
+              {
+                "label": "CHP surcharge rate",
+                "result": 0.00277,
+                "unit": "EUR/kWh"
+              }
+            ]
+          },
+          {
+            "label": "Offshore grid surcharge, 2043-03-01 to 2043-03-31",
+            "result": 2.53,
+            "unit": "EUR",
+            "formula": "Consumption 2043-03-01 to 2043-03-31 × Offshore grid surcharge rate, rounded half away from zero to cents",
+            "inputs": [
+              {
+                "label": "Consumption 2043-03-01 to 2043-03-31",
+                "result": 310.4,
+                "unit": "kWh",
+                "formula": "End reading − Start reading",
+                "inputs": [
+                  {
+                    "label": "Start reading 2043-03-01 00:00",
+                    "result": 10000,
+                    "unit": "kWh"
+                  },
+                  {
+                    "label": "End reading 2043-03-31 24:00",
+                    "result": 10310.4,
+                    "unit": "kWh"
+                  }
+                ]
+              },
+              {
+                "label": "Offshore grid surcharge rate",
+                "result": 0.00816,
+                "unit": "EUR/kWh"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "label": "VAT 19 %",
+        "result": 28.85,
+        "unit": "EUR",
+        "formula": "Net total × VAT rate 19 %, rounded half away from zero to cents",
+        "inputs": [
+          {
+            "label": "Net total",
+            "result": 151.86,
+            "unit": "EUR",
+            "formula": "Sum of the net line amounts",
+            "inputs": [
+              {
+                "label": "Line 1: Base price Basic, 2043-03-01 to 2043-03-15",
+                "result": 4.93,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 2: Energy Basic, 2043-03-01 to 2043-03-15",
+                "result": 45.06,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 3: Base price Basic 2, 2043-03-16 to 2043-03-31",
+                "result": 5.79,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 4: Energy Basic 2, 2043-03-16 to 2043-03-31",
+                "result": 52.87,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 5: Network fee, 2043-03-01 to 2043-03-31",
+                "result": 28.31,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 6: Concession fee, 2043-03-01 to 2043-03-31",
+                "result": 5.15,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 7: Electricity tax, 2043-03-01 to 2043-03-31",
+                "result": 6.36,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 8: CHP surcharge, 2043-03-01 to 2043-03-31",
+                "result": 0.86,
+                "unit": "EUR"
+              },
+              {
+                "label": "Line 9: Offshore grid surcharge, 2043-03-01 to 2043-03-31",
+                "result": 2.53,
+                "unit": "EUR"
+              }
+            ]
+          },
+          {
+            "label": "VAT rate 19 %",
+            "result": 0.19,
+            "unit": "factor",
+            "formula": "VAT rate in percent ÷ 100",
+            "inputs": [
+              {
+                "label": "VAT rate in percent",
+                "result": 19,
+                "unit": "%"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -37,3 +37,6 @@ dist/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# Golden-master output of a failed comparison (see tests/.../GoldenMaster/Snapshot.cs)
+*.received.json
