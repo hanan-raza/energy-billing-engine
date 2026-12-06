@@ -12,8 +12,8 @@ namespace EnergyBillingEngine.Tests.Integration.GoldenMaster;
 /// <remarks>
 /// Left out or replaced: technical keys, and the invoice and contract numbers (they come from a sequence and from
 /// unique test keys). Numbers are written without trailing zeros: SQL Server returns <c>31.00000</c> from a
-/// <c>decimal(18,5)</c> column and Oracle returns <c>31</c> from <c>NUMBER(18,5)</c>. They are the same value, and
-/// the snapshot is shared by both databases.
+/// <c>decimal(18,5)</c> column where the domain built <c>31</c>. They are the same value, and the snapshot is
+/// shared by both databases, whatever scale each provider hands back.
 /// </remarks>
 internal static class InvoiceSnapshot
 {

@@ -34,10 +34,10 @@ Built:
 - PDF invoices (QuestPDF, community licence): issuer, recipient, supply data, line table, totals and VAT breakdown; long invoices continue on the next page with the table header repeated. `GET /api/billing/invoices/{id}/pdf`
 - SQL Server and Oracle, selected by configuration, each with its own EF Core migrations (`Money` and `BillingPeriod` as complex types)
 - Cancellation (Storno): an issued invoice is never edited; `POST /cancel` issues a credit note with every line reversed, and the period can be billed again
+- Golden-master tests: three fixed billing scenarios compared with committed invoice snapshots, identical on SQL Server and Oracle
 - Integration tests against both databases in real containers (Testcontainers)
 
 Planned (see *Roadmap*):
-- Golden-master invoice tests against both databases
 - Dynamic tariff: hourly synthetic spot prices vs. fixed tariff savings per customer
 
 ---
@@ -214,7 +214,7 @@ Unit tests (285, no database needed):
 - `Invoice`: line amounts rounded once, net total = sum of printed lines, prices/quantities with too many places refused, period must overlap the contract
 - Database model, for SQL Server and Oracle: column types (`decimal(18,6)` prices, `decimal(18,2)` amounts, `date`/`DATE` for days, `char(3)` currencies), unique business keys, and a check that each provider's migrations match the model
 
-Integration tests (23 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
+Integration tests (26 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
 - a customer reads back unchanged, including non-ASCII names
 - duplicate customer numbers are refused by the unique index
 - a full invoice (tariff with a night band across midnight, contract, lines) reads back with all six price decimals, the dates and the times of day
@@ -228,7 +228,12 @@ Integration tests (23 per database, Testcontainers with the same images as `dock
 
 CI runs one leg per database; unit tests run in both.
 
-Planned: golden-master invoices.
+Golden-master tests (`tests/EnergyBillingEngine.Tests.Integration/GoldenMaster`): three fixed scenarios are billed by the real service and store on each database, read back with a fresh context and written as canonical JSON (lines, totals and the full calculation tree; no keys or generated numbers; numbers without trailing zeros, because SQL Server returns a `decimal(18,5)` value with all five places (`31.00000`) while the domain builds `31`; both are the same value). Both databases are compared with the same files in `tests/TestData/golden-master`:
+- `household-price-change`: March with a price rise on the 16th and five electricity levies, 180.71 EUR
+- `night-tariff-interval-dst`: October 15-minute values with a night band, including the 25-hour day, 188.83 EUR
+- `mid-month-start-reduced-vat-levy-change`: supply from 10 November billed to 31 January, network fee change on 1 January, 7 % VAT, 207.82 EUR
+
+Every number in the snapshots was recomputed by hand before they were committed. A missing snapshot is written on the first local run (approval test); on CI (`CI=true`) it fails. On a difference, the test names the first changed line and writes `<case>.received.json` next to the snapshot (git-ignored): if the change is intended, copy it over the snapshot and commit both together.
 
 ---
 
@@ -257,7 +262,6 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 
 ## Roadmap / Next Steps
 
-- Golden-master tests
 - Dynamic tariff with synthetic spot prices and a tariff comparison endpoint
 - Later: SEPA direct debit XML, gas billing, MSCONS-driven billing via [edifact-energy-parser](https://github.com/hanan-raza/edifact-energy-parser) and [meter-data-service](https://github.com/hanan-raza/meter-data-service)
 
