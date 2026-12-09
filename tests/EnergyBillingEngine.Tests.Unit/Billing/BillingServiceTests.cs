@@ -15,7 +15,7 @@ public sealed class BillingServiceTests
 
     public BillingServiceTests()
     {
-        _service = new BillingService(_store, _meterData, FixedTime.April2, NullLogger<BillingService>.Instance);
+        _service = new BillingService(_store, _meterData, new FakeSpotPrices(), FixedTime.April2, NullLogger<BillingService>.Instance);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class BillingServiceTests
     public async Task A_billed_invoice_is_issued_on_the_german_day_of_the_billing_run()
     {
         Sign(new DateOnly(2030, 1, 1), new Tariff("Basic", Money.Eur(120m), Money.Eur(0.30m)));
-        var lateEvening = new BillingService(_store, _meterData, new FixedTime(new DateTimeOffset(2030, 3, 31, 22, 30, 0, TimeSpan.Zero)), NullLogger<BillingService>.Instance);
+        var lateEvening = new BillingService(_store, _meterData, new FakeSpotPrices(), new FixedTime(new DateTimeOffset(2030, 3, 31, 22, 30, 0, TimeSpan.Zero)), NullLogger<BillingService>.Instance);
 
         var invoice = await lateEvening.BillAsync(new BillingRequest("V-2001", BillingPeriod.Month(2030, 3), new MeterReadings(0m, 100m)));
 

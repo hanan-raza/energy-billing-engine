@@ -7,7 +7,8 @@ namespace EnergyBillingEngine.Application.Billing;
 /// Bills one contract for one period: split at tariff changes, look up the consumption, price base price and
 /// energy per part, add the levies, apply VAT and save the invoice.
 /// </summary>
-public sealed partial class BillingService(IBillingStore store, IMeterDataSource meterData, TimeProvider time, ILogger<BillingService> logger)
+public sealed partial class BillingService(
+    IBillingStore store, IMeterDataSource meterData, ISpotPriceSource spotPrices, TimeProvider time, ILogger<BillingService> logger)
 {
     /// <summary>
     /// The yearly base price is charged at 1/365 per day, also in leap years. A fixed divisor keeps the daily price
@@ -38,7 +39,10 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
         {
             MeterReadings readings => EnergyFromReadings(readings, period, parts),
             IntervalData => EnergyFromIntervals(
-                await meterData.GetQuarterHoursAsync(contract.MarketLocationId, period, cancellationToken), period, parts),
+                await meterData.GetQuarterHoursAsync(contract.MarketLocationId, period, cancellationToken),
+                parts.Any(p => p.Tariff.Type == TariffType.Dynamic) ? await spotPrices.GetHourlyPricesAsync(period, cancellationToken) : [],
+                period,
+                parts),
             _ => throw new ArgumentException($"Unknown consumption basis {request.Consumption?.GetType().Name}.", nameof(request)),
         };
         var rates = await store.GetLeviesAsync(period, cancellationToken);
@@ -57,7 +61,8 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
             {
                 invoice.AddLine(
                     InvoiceLineType.Energy, $"{line.Label} {tariff.Name}, {Days(part.Period)}", line.Quantity.Result, "kWh", line.Price,
-                    line.Quantity, CalculationNode.Input($"{line.Label.Replace("Energy", "Energy price", StringComparison.Ordinal)}, {tariff.Name}", line.Price.Amount, $"{line.Price.Currency}/kWh"));
+                    line.Quantity,
+                    line.PriceTrace ?? CalculationNode.Input($"{line.Label.Replace("Energy", "Energy price", StringComparison.Ordinal)}, {tariff.Name}", line.Price.Amount, $"{line.Price.Currency}/kWh"));
             }
         }
 
@@ -118,6 +123,11 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
                 $"The end reading {readings.EndReadingKwh} is below the start reading {readings.StartReadingKwh}; meter changes are not supported.");
         }
 
+        if (parts.FirstOrDefault(p => p.Tariff.Type == TariffType.Dynamic) is { } dynamic)
+        {
+            throw new BillingException($"Tariff {dynamic.Tariff.Name} is dynamic; its price changes every hour, so it is billed with interval data, not with a reading pair.");
+        }
+
         if (parts.FirstOrDefault(p => p.Tariff.TimeOfUseBands.Count > 0) is { } banded)
         {
             throw new BillingException($"Tariff {banded.Tariff.Name} has time-of-use bands; a single reading pair cannot tell when energy was used. Bill it with interval data.");
@@ -134,7 +144,7 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
     }
 
     private static (List<EnergyLine> Lines, CalculationNode Consumption) EnergyFromIntervals(
-        IReadOnlyList<QuarterHourValue> values, BillingPeriod period, IReadOnlyList<TariffPeriod> parts)
+        IReadOnlyList<QuarterHourValue> values, IReadOnlyList<SpotPrice> prices, BillingPeriod period, IReadOnlyList<TariffPeriod> parts)
     {
         EnsureComplete(values, period);
 
@@ -142,6 +152,12 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
         foreach (var part in parts)
         {
             var inPart = values.Where(v => v.Start >= part.Start && v.Start < part.End);
+            if (part.Tariff.Type == TariffType.Dynamic)
+            {
+                lines.AddRange(DynamicEnergy([.. inPart], prices, part));
+                continue;
+            }
+
 
             // Bands are in German wall-clock time; on the 25-hour day both 02:00 hours get the night price.
             var byBand = inPart
@@ -165,10 +181,26 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
             }
         }
 
+        // The two lines of a dynamic part bill the same kWh; the consumption counts them once.
+        var quantities = lines.Select(l => l.Quantity).Distinct(ReferenceEqualityComparer.Instance).Cast<CalculationNode>().ToList();
         var total = CalculationNode.Computed(
-            $"Consumption {Days(period)}", lines.Sum(l => l.Quantity.Result), "kWh", "Sum of the energy quantities",
-            [.. lines.Select(l => l.Quantity)]);
+            $"Consumption {Days(period)}", quantities.Sum(q => q.Result), "kWh", "Sum of the energy quantities", [.. quantities]);
         return (lines, total);
+    }
+
+    // A dynamic tariff bills two lines: the energy at its volume-weighted average spot price, and the markup on the same kWh.
+    // Two lines keep the market price and the supplier's margin apart, as the customer reads them on the bill.
+    private static IEnumerable<EnergyLine> DynamicEnergy(IReadOnlyList<QuarterHourValue> values, IReadOnlyList<SpotPrice> prices, TariffPeriod part)
+    {
+        var tariff = part.Tariff;
+        var cost = DynamicTariffCalculator.Calculate(values, prices, tariff.Currency);
+        var quantity = new CalculationNode(
+            $"Consumption, {Days(part.Period)}", cost.TotalKwh, "kWh", $"Sum of {values.Count} quarter-hour values from meter-data-service");
+        var average = cost.Explain($"Average spot price, {Days(part.Period)}", Days(part.Period));
+        yield return new EnergyLine(part, "Energy at spot price", quantity, new Money(average.Result, tariff.Currency), average);
+        yield return new EnergyLine(
+            part, "Markup", quantity, tariff.EnergyPricePerKwh,
+            CalculationNode.Input($"Markup per kWh, {tariff.Name}", tariff.EnergyPricePerKwh.Amount, $"{tariff.Currency}/kWh"));
     }
 
     /// <summary>
@@ -294,5 +326,5 @@ public sealed partial class BillingService(IBillingStore store, IMeterDataSource
         Message = "Billed invoice {InvoiceNumber} for contract {ContractNumber}, {PeriodStart} to {PeriodEnd}: {ConsumptionKwh} kWh, {GrossTotal} {Currency} gross")]
     private partial void LogBilled(string invoiceNumber, string contractNumber, DateOnly periodStart, DateOnly periodEnd, decimal consumptionKwh, decimal grossTotal, string currency);
 
-    private sealed record EnergyLine(TariffPeriod Part, string Label, CalculationNode Quantity, Money Price);
+    private sealed record EnergyLine(TariffPeriod Part, string Label, CalculationNode Quantity, Money Price, CalculationNode? PriceTrace = null);
 }

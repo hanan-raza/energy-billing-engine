@@ -108,4 +108,21 @@ public sealed class TariffTests
         // Some products, e.g. dynamic tariffs, have no base price.
         Should.NotThrow(() => new Tariff("No base price", Money.Eur(0m), Money.Eur(0.30m)));
     }
+
+    [Fact]
+    public void A_dynamic_tariff_carries_its_markup_and_no_bands()
+    {
+        var tariff = Tariff.Dynamic("Dynamic", Money.Eur(60m), Money.Eur(0.12m));
+
+        tariff.Type.ShouldBe(TariffType.Dynamic);
+        tariff.EnergyPricePerKwh.ShouldBe(Money.Eur(0.12m));
+        new Tariff("Basic", Money.Eur(120m), Money.Eur(0.30m)).Type.ShouldBe(TariffType.Fixed);
+        Should.Throw<InvalidOperationException>(() => tariff.AddTimeOfUseBand("NT", new TimeOnly(22, 0), new TimeOnly(6, 0), Money.Eur(0.05m)));
+    }
+
+    [Fact]
+    public void A_negative_markup_is_refused()
+    {
+        Should.Throw<ArgumentException>(() => Tariff.Dynamic("Dynamic", Money.Eur(60m), Money.Eur(-0.01m)));
+    }
 }

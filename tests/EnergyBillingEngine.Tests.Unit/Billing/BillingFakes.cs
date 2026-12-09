@@ -79,3 +79,12 @@ internal sealed class FixedTime(DateTimeOffset now) : TimeProvider
 
     public override DateTimeOffset GetUtcNow() => Now.ToUniversalTime();
 }
+
+/// <summary>Spot prices set by the test; the default is empty, so a dynamic tariff without prices fails loudly.</summary>
+internal sealed class FakeSpotPrices : ISpotPriceSource
+{
+    public List<SpotPrice> Prices { get; } = [];
+
+    public Task<IReadOnlyList<SpotPrice>> GetHourlyPricesAsync(BillingPeriod period, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<SpotPrice>>(Prices);
+}

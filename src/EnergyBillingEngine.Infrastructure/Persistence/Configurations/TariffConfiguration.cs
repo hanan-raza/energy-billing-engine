@@ -12,6 +12,7 @@ internal sealed class TariffConfiguration : IEntityTypeConfiguration<Tariff>
         builder.HasKey(t => t.Id);
 
         builder.Property(t => t.Name).HasMaxLength(Tariff.NameMaxLength);
+        builder.Property(t => t.Type).HasConversion<string>().HasMaxLength(16).IsUnicode(false);
         builder.MapMoney(t => t.BasePricePerYear, "BasePricePerYear", Precision.PriceDecimals);
         builder.MapMoney(t => t.EnergyPricePerKwh, "EnergyPricePerKwh", Precision.PriceDecimals);
         builder.Ignore(t => t.Currency);

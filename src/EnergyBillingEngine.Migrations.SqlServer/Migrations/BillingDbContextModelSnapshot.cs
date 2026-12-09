@@ -326,6 +326,12 @@ namespace EnergyBillingEngine.Migrations.SqlServer.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(16)");
+
                     b.ComplexProperty(typeof(Dictionary<string, object>), "BasePricePerYear", "EnergyBillingEngine.Domain.Tariff.BasePricePerYear#Money", b1 =>
                         {
                             b1.IsRequired();

@@ -167,7 +167,7 @@ public sealed class InvoicePdfRendererTests
         store.Levies.AddRange(
             new Levy(LevyType.NetworkFee, Money.Eur(0.09m), new DateOnly(2030, 1, 1)),
             new Levy(LevyType.ElectricityTax, Money.Eur(0.0205m), new DateOnly(2030, 1, 1)));
-        return await new BillingService(store, new FakeMeterData(), FixedTime.April2, NullLogger<BillingService>.Instance)
+        return await new BillingService(store, new FakeMeterData(), new FakeSpotPrices(), FixedTime.April2, NullLogger<BillingService>.Instance)
             .BillAsync(new BillingRequest("V-2001", BillingPeriod.Month(2030, 3), new MeterReadings(10_000m, 10_310m)));
     }
 
