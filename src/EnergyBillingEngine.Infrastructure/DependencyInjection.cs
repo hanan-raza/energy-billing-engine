@@ -2,6 +2,7 @@ using EnergyBillingEngine.Application.Billing;
 using EnergyBillingEngine.Infrastructure.MeterData;
 using EnergyBillingEngine.Infrastructure.Pdf;
 using EnergyBillingEngine.Infrastructure.Persistence;
+using EnergyBillingEngine.Infrastructure.SpotPrices;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -24,6 +25,19 @@ public static class DependencyInjection
 
         // The clock that dates invoices; TryAdd so a host or test can register a fixed one first.
         services.TryAddSingleton(TimeProvider.System);
+
+        // Synthetic day-ahead prices until a market data feed exists; TryAdd so AddSpotPrices or a test can replace them.
+        services.TryAddSingleton(new SpotPriceGenerator(new SpotPriceGeneratorOptions()));
+        services.TryAddSingleton<ISpotPriceSource, SyntheticSpotPriceSource>();
+        return services;
+    }
+
+    /// <summary>Registers synthetic spot prices with the given settings; call before <see cref="AddInfrastructure"/>.</summary>
+    public static IServiceCollection AddSpotPrices(this IServiceCollection services, SpotPriceGeneratorOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        services.AddSingleton(new SpotPriceGenerator(options));
+        services.AddSingleton<ISpotPriceSource, SyntheticSpotPriceSource>();
         return services;
     }
 
