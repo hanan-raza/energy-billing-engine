@@ -35,11 +35,9 @@ Built:
 - SQL Server and Oracle, selected by configuration, each with its own EF Core migrations (`Money` and `BillingPeriod` as complex types)
 - Cancellation (Storno): an issued invoice is never edited; `POST /cancel` issues a credit note with every line reversed, and the period can be billed again
 - Dynamic tariff (§41a EnWG): energy at the hourly day-ahead spot price plus a fixed markup, from 15-minute values. The invoice shows the kWh at their volume-weighted average spot price and the markup as two lines, both explained down to the spot cost per day. Spot prices come from a deterministic synthetic generator (base, daily shape, seeded variation; configuration section `SpotPrices`) behind an `ISpotPriceSource` port
+- Tariff comparison: what a customer's period cost on their fixed tariffs versus a dynamic tariff, from the same 15-minute values; gross totals, saving and percentage, in total and per contract. `GET /api/billing/customers/{id}/tariff-comparison`
 - Golden-master tests: three fixed billing scenarios compared with committed invoice snapshots, identical on SQL Server and Oracle
 - Integration tests against both databases in real containers (Testcontainers)
-
-Planned (see *Roadmap*):
-- Tariff comparison: fixed vs. dynamic tariff cost for a customer's real consumption
 
 ---
 
@@ -66,7 +64,15 @@ Invoice R-0000000001, gross total = 156.00 EUR [Net total + VAT]
 
 (Formulas shortened here; the stored ones name their inputs in full.) The tree cannot drift from the bill: a line refuses a tree whose quantity or price differs from the value it bills, and the tests check that every line's tree ends in its amount. Shares by days show both running totals, so the cumulative rounding can be recomputed by hand.
 
-_Planned:_ a fixed vs. dynamic tariff comparison per customer.
+**Fixed or dynamic? Priced, not estimated.** Since 2025 every German supplier must offer a dynamic tariff, and customers ask whether it would pay off for them. The comparison answers with their own measured 15-minute values: it prices the period twice through the same code that writes invoices, once on the contract's fixed tariffs (split at price changes) and once on the dynamic tariff, with the same levies and VAT. The fixed total is exactly what the invoice says, so the saving is the tariff difference alone, to the cent:
+
+```json
+{
+  "periodStart": "2047-06-03", "periodEnd": "2047-06-03", "dynamicTariff": "Dynamic", "currency": "EUR",
+  "fixedTotal": 11.53, "dynamicTotal": 9.25, "saving": 2.28, "savingPercent": 19.77,
+  "contracts": [ { "contractNumber": "V-2001", "fixedTariffs": [ "Basic" ], "consumptionKwh": 24, "fixedTotal": 11.53, "dynamicTotal": 9.25, "...": "..." } ]
+}
+```
 
 ---
 
@@ -135,6 +141,7 @@ The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `h
 | `GET` | `/api/billing/invoices/{id}/explain` | "Explain my bill": the calculation tree (409 for invoices created before trees were recorded) |
 | `GET` | `/api/billing/invoices/{id}/pdf` | The invoice as an A4 PDF, named after the invoice number (409 for invoices without a VAT line) |
 | `POST` | `/api/billing/invoices/{id}/cancel` | Cancels an issued invoice (Storno) and returns the credit note (201 + `Location`; 409 if already cancelled, a draft or itself a credit note) |
+| `GET` | `/api/billing/customers/{id}/tariff-comparison?periodStart=&periodEnd=&dynamicTariffId=` | Fixed vs. dynamic tariff gross totals, saving (positive = dynamic cheaper) and percentage; saves nothing (404 unknown customer; 422 if the tariff is not dynamic, the contract is dynamic already or data is missing) |
 
 A rendered invoice (one month, price change on the 16th, five levies):
 
@@ -188,6 +195,7 @@ Every node has the same shape; plain inputs (prices, readings, days) have no `fo
 | Dynamischer Stromtarif | Dynamic tariff | Energy price follows the exchange price hour by hour; suppliers must offer one (§41a EnWG) |
 | Day-Ahead-Börsenstrompreis | Day-ahead spot price | Price per MWh for each hour of the next day, set by the power exchange auction; can be negative |
 | Aufschlag | Markup | The supplier's fixed price per kWh on top of the spot price |
+| Tarifvergleich | Tariff comparison | The same consumption priced under two tariffs, to show which is cheaper |
 
 ---
 
@@ -214,13 +222,14 @@ Unit tests (313, no database needed):
 - Calculation trees: the full tree of a simple invoice compared as an indented outline; every leaf is a plain input and every computed node has a formula; every line tree ends in its amount and the root in the gross total; a share by days shows both running totals; interval quantities name their quarter hours and band; a trace that does not match its line is refused; JSON round trip keeps every digit
 - `Invoice` VAT: the VAT line is net total × rate, stays out of the net total, completes the invoice, and cannot be added by hand
 - Dynamic tariff: each quarter hour is priced at its hour's spot price (2.40 EUR for 24 kWh at 80/120 EUR/MWh); the total changes by exactly the repriced kWh when a price changes; the same kWh cost more in the evening peak; negative prices; both 02:00 hours of the 25-hour day get their own price; missing or duplicate prices are refused; the average price is rounded to 6 decimals and explained per day. The billing service bills spot energy and markup as two lines, counts the kWh once for levies (9.25 EUR gross for one day), raises the total by 1.20 EUR when prices rise 50 EUR/MWh, bills a fixed-to-dynamic change per part, and refuses a dynamic tariff from a reading pair
+- Tariff comparison: one day of 24 kWh, fixed 11.53 vs. dynamic 9.25 EUR gross, saving exactly 2.28 EUR (19.77 %); a dearer dynamic tariff gives a negative saving (−3.43 EUR, −29.75 %); a price change splits the fixed side while the dynamic tariff runs through (23.95 vs. 18.49 EUR); two contracts add up; only supplied days are compared; the fixed total equals the invoice billed afterwards, and comparing saves nothing and draws no invoice number; unknown customer, unknown or fixed comparison tariff, a contract already dynamic, and a period without supply are refused
 - Spot price generator: 23/24/25 prices per German day, the same prices for a month alone or within its year, another seed gives other prices, a higher base shifts every hour by exactly that amount, bounds and two decimals, evenings dearer than nights, negative hours with a low base
 - `GermanCalendar`: days of 23, 24 and 25 hours, winter and summer offsets, the German date of an instant (22:30 UTC on 31 March is 1 April)
 - `Invoice` status and Storno: Draft, then Issued with its date, then Cancelled; only a complete invoice is issued; the credit note reverses every line (quantity negated, same unit price, amount exactly negated, also for half cents) and the totals, keeps the calculation tree of the original down to its inputs, and is dated no earlier than the invoice; drafts, cancelled invoices and credit notes cannot be cancelled; the billing service dates invoices by the German day, frees a cancelled period for a corrected invoice, and draws no number for a refused cancellation
 - `Invoice`: line amounts rounded once, net total = sum of printed lines, prices/quantities with too many places refused, period must overlap the contract
 - Database model, for SQL Server and Oracle: column types (`decimal(18,6)` prices, `decimal(18,2)` amounts, `date`/`DATE` for days, `char(3)` currencies), unique business keys, and a check that each provider's migrations match the model
 
-Integration tests (26 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
+Integration tests (30 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
 - a customer reads back unchanged, including non-ASCII names
 - duplicate customer numbers are refused by the unique index
 - a full invoice (tariff with a night band across midnight, contract, lines) reads back with all six price decimals, the dates and the times of day
@@ -231,6 +240,7 @@ Integration tests (26 per database, Testcontainers with the same images as `dock
 - end to end through the real API (`WebApplicationFactory`): create an invoice with POST, follow `Location`, explain it; the root is the gross total (156.00 EUR) with net total and VAT below, line labels down to the meter readings; no label contains a technical key; plain inputs have no formula; 404 for unknown invoices, 409 for invoices without trees, 400 for bad requests, 422 for unknown contracts and double billing
 - PDF download through the API: `application/pdf`, file named after the invoice number, the printed totals read back from the database invoice; 409 for an invoice without its VAT line, 404 as problem details
 - Storno through the API: the credit note (201, `Location`) has every line and total negated in the database (net -107.69, VAT -20.46, gross -128.15 EUR), the invoice is `Cancelled`, the credit note reads back and prints as "CREDIT NOTE … Cancels invoice R-…"; a second cancel and cancelling a credit note give 409 and no second credit note; a cancelled period can be billed again; 404 for unknown invoices
+- tariff comparison through the API, with customer, contract and tariffs from the database and fixed 15-minute values and spot prices: the JSON has both totals, saving, percentage and the per-contract breakdown (11.53 vs. 9.25 EUR); 404 for an unknown customer, 400 for a missing tariff or reversed period, 422 against a fixed tariff
 
 CI runs one leg per database; unit tests run in both.
 
@@ -259,6 +269,7 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 - **Calculation trees as JSON on the line.** A tree of unknown depth does not fit relational columns and is always read with its line, so it is one text column: nvarchar(max) on SQL Server, NCLOB on Oracle. The domain builds it, the JSON format is an infrastructure detail.
 - **The explanation is checked against the bill.** A line refuses a quantity or price trace whose result differs from the value it bills. An explanation that does not end in the billed number would be worse than none.
 - **Dynamic tariff as two lines with an average price.** Billing thousands of quarter hours as lines would be unreadable, so the invoice shows "kWh × volume-weighted average spot price" and "kWh × markup". The average is rounded to 6 decimals; the difference to the exact sum is at most 0.05 ct per 1,000 kWh, and the line still multiplies out. The per-day spot costs are in the calculation tree.
+- **The comparison runs through the billing code.** Both totals are priced by the same method that writes invoices, into drafts that are never saved, instead of by a separate estimate. A second formula would drift from the invoice (levies, rounding, VAT on the net total); this way the fixed total is what the customer's invoice says, and a test bills the period afterwards to prove it. Gross totals, because that is what the customer pays.
 - **Deterministic synthetic spot prices.** The variation of an hour depends only on the seed and the hour (SplitMix64, not `Random` or `HashCode`, which differ between runs or .NET versions), so a month is priced the same whether it is billed alone or within a year, and tests can rely on it.
 - **Cancel, never edit (Storno).** An issued invoice is final: the customer and the tax office have it. A correction is a credit note with every line reversed, in the same number range, plus a new invoice. A unique index on `CancelledInvoiceId` stops a second credit note even when two cancellations race.
 - **The PDF prints, it does not calculate.** Every number on the PDF comes from the saved invoice lines, so the PDF, the API and the calculation tree cannot disagree. It is rendered on request (`GET`), not stored: rendering changes nothing and can be repeated.
@@ -270,7 +281,7 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 
 ## Roadmap / Next Steps
 
-- Tariff comparison endpoint: fixed vs. dynamic tariff cost for the same consumption
+- Tariff comparison without a chosen tariff: compare against every dynamic tariff on offer and rank them; a golden master for a dynamic invoice
 - Quarter-hour spot prices: the European day-ahead auction moved from hourly to 15-minute prices in October 2025; `SpotPrice` would gain a duration
 - Later: SEPA direct debit XML, gas billing, MSCONS-driven billing via [edifact-energy-parser](https://github.com/hanan-raza/edifact-energy-parser) and [meter-data-service](https://github.com/hanan-raza/meter-data-service)
 
@@ -278,4 +289,4 @@ Recorded in `docs/adr/` as the billing logic grows (planned: dual database provi
 
 ## Kurzfassung auf Deutsch
 
-Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Über die REST-API werden Rechnungen erstellt und mit GET /api/billing/invoices/{id}/explain Schritt für Schritt erklärt. Rechnungen werden mit QuestPDF als PDF ausgegeben, mit Positionstabelle, Summen und Umsatzsteuer-Ausweis. Dynamische Tarife werden aus Viertelstundenwerten mit dem stündlichen Day-Ahead-Börsenpreis plus festem Aufschlag abgerechnet; die Börsenpreise liefert vorerst ein deterministischer synthetischer Generator. Ausgestellte Rechnungen werden nie geändert, sondern storniert: POST /api/billing/invoices/{id}/cancel erzeugt eine Stornorechnung mit allen Positionen negiert, danach kann der Zeitraum neu abgerechnet werden. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
+Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Über die REST-API werden Rechnungen erstellt und mit GET /api/billing/invoices/{id}/explain Schritt für Schritt erklärt. Rechnungen werden mit QuestPDF als PDF ausgegeben, mit Positionstabelle, Summen und Umsatzsteuer-Ausweis. Dynamische Tarife werden aus Viertelstundenwerten mit dem stündlichen Day-Ahead-Börsenpreis plus festem Aufschlag abgerechnet; die Börsenpreise liefert vorerst ein deterministischer synthetischer Generator. Ein Tarifvergleich (GET /api/billing/customers/{id}/tariff-comparison) rechnet denselben Verbrauch mit dem Festpreistarif und einem dynamischen Tarif durch denselben Code wie die Rechnung und zeigt die Ersparnis in Euro und Prozent. Ausgestellte Rechnungen werden nie geändert, sondern storniert: POST /api/billing/invoices/{id}/cancel erzeugt eine Stornorechnung mit allen Positionen negiert, danach kann der Zeitraum neu abgerechnet werden. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
