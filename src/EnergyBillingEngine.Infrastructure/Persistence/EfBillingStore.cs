@@ -12,11 +12,16 @@ internal sealed class EfBillingStore(BillingDbContext db) : IBillingStore
     public const string InvoiceNumberSequence = "InvoiceNumbers";
 
     public Task<Contract?> FindContractAsync(string contractNumber, CancellationToken cancellationToken) =>
-        db.Contracts
-            .Include(c => c.Tariff).ThenInclude(t => t.TimeOfUseBands)
-            .Include(c => c.TariffChanges).ThenInclude(c => c.Tariff).ThenInclude(t => t.TimeOfUseBands)
-            .AsSplitQuery()
-            .SingleOrDefaultAsync(c => c.ContractNumber == contractNumber, cancellationToken);
+        ContractsWithTariffs().SingleOrDefaultAsync(c => c.ContractNumber == contractNumber, cancellationToken);
+
+    public async Task<IReadOnlyList<Contract>> GetContractsAsync(Guid customerId, CancellationToken cancellationToken) =>
+        await ContractsWithTariffs()
+            .Where(c => c.CustomerId == customerId)
+            .OrderBy(c => c.StartDate).ThenBy(c => c.ContractNumber)
+            .ToListAsync(cancellationToken);
+
+    public Task<Tariff?> FindTariffAsync(Guid id, CancellationToken cancellationToken) =>
+        db.Tariffs.Include(t => t.TimeOfUseBands).SingleOrDefaultAsync(t => t.Id == id, cancellationToken);
 
     public async Task<IReadOnlyList<Levy>> GetLeviesAsync(BillingPeriod period, CancellationToken cancellationToken) =>
         await db.Levies
@@ -79,4 +84,11 @@ internal sealed class EfBillingStore(BillingDbContext db) : IBillingStore
             throw new InvoiceStatusException($"Invoice {creditNote.CancelledInvoice?.InvoiceNumber} is already cancelled.", ex);
         }
     }
+
+    // Pricing needs every tariff of the history with its bands; split queries avoid one wide cartesian join.
+    private IQueryable<Contract> ContractsWithTariffs() =>
+        db.Contracts
+            .Include(c => c.Tariff).ThenInclude(t => t.TimeOfUseBands)
+            .Include(c => c.TariffChanges).ThenInclude(c => c.Tariff).ThenInclude(t => t.TimeOfUseBands)
+            .AsSplitQuery();
 }

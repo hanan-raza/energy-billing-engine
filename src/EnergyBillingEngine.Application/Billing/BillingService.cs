@@ -35,20 +35,103 @@ public sealed partial class BillingService(
         }
 
         var parts = BusinessRule(() => PeriodSplitter.Split(period, contract.TariffHistory));
-        var (energy, consumption) = request.Consumption switch
+        IReadOnlyList<QuarterHourValue> values = request.Consumption is IntervalData
+            ? await meterData.GetQuarterHoursAsync(contract.MarketLocationId, period, cancellationToken)
+            : [];
+        var (invoice, consumptionKwh) = await PriceAsync(
+            contract, period, parts, request.Consumption, values, store.NextInvoiceNumberAsync, cancellationToken);
+        invoice.Issue(GermanCalendar.DayOf(time.GetUtcNow()));
+        await store.AddInvoiceAsync(invoice, cancellationToken);
+
+        LogBilled(invoice.InvoiceNumber, contract.ContractNumber, period.Start, period.End, consumptionKwh, invoice.GrossTotal.Amount, invoice.Currency);
+        return invoice;
+    }
+
+    /// <summary>
+    /// Compares what each contract of a customer costs in <paramref name="period"/> on its fixed tariffs with what it
+    /// would cost on the dynamic tariff <paramref name="dynamicTariffId"/>, from the same 15-minute values. Nothing is saved.
+    /// </summary>
+    /// <returns>The comparison, or <c>null</c> if there is no customer with this key.</returns>
+    /// <exception cref="BillingException">
+    /// The tariff is unknown or not dynamic, no contract supplies in the period, a contract is dynamic already, or the data is incomplete.
+    /// </exception>
+    public async Task<TariffComparison?> CompareTariffsAsync(
+        Guid customerId, BillingPeriod period, Guid dynamicTariffId, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(period);
+        if (await store.FindCustomerAsync(customerId, cancellationToken) is null)
+        {
+            return null;
+        }
+
+        var dynamic = await store.FindTariffAsync(dynamicTariffId, cancellationToken);
+        if (dynamic is not { Type: TariffType.Dynamic })
+        {
+            throw new BillingException(dynamic is null ? $"Tariff {dynamicTariffId} does not exist." : $"Tariff {dynamic.Name} is not dynamic.");
+        }
+
+        var contracts = new List<ContractComparison>();
+        foreach (var contract in await store.GetContractsAsync(customerId, cancellationToken))
+        {
+            if (contract.SuppliedDaysOf(period) is not { } supplied)
+            {
+                continue;
+            }
+
+            var fixedParts = BusinessRule(() => PeriodSplitter.Split(supplied, contract.TariffHistory));
+            if (fixedParts.FirstOrDefault(p => p.Tariff.Type == TariffType.Dynamic) is { } already)
+            {
+                throw new BillingException($"Contract {contract.ContractNumber} is on the dynamic tariff {already.Tariff.Name} already; there is no fixed tariff to compare.");
+            }
+
+            // The alternative is the dynamic tariff on every supplied day. Contract, days, 15-minute values, levies and
+            // VAT stay the same, so the difference between the two totals is the tariff alone.
+            var dynamicParts = PeriodSplitter.Split(supplied, [new TariffChange(supplied.Start, dynamic)]);
+            var values = await meterData.GetQuarterHoursAsync(contract.MarketLocationId, supplied, cancellationToken);
+            var (onFixed, consumptionKwh) = await PriceAsync(
+                contract, supplied, fixedParts, IntervalData.Instance, values, ComparisonNumber, cancellationToken);
+            var (onDynamic, _) = await PriceAsync(
+                contract, supplied, dynamicParts, IntervalData.Instance, values, ComparisonNumber, cancellationToken);
+            contracts.Add(new ContractComparison(
+                contract.ContractNumber, supplied, [.. fixedParts.Select(p => p.Tariff.Name).Distinct()], consumptionKwh,
+                onFixed.GrossTotal, onDynamic.GrossTotal));
+        }
+
+        if (contracts.Count == 0)
+        {
+            throw new BillingException($"No contract of the customer supplies between {period.Start:yyyy-MM-dd} and {period.End:yyyy-MM-dd}.");
+        }
+
+        LogCompared(customerId, period.Start, period.End, dynamic.Name, contracts.Count);
+        return new TariffComparison(period, dynamic.Name, contracts);
+    }
+
+    // A comparison prices drafts that are never saved, so it must not draw numbers from the invoice sequence.
+    private static Task<string> ComparisonNumber(CancellationToken cancellationToken) => Task.FromResult("COMPARISON");
+
+    /// <summary>
+    /// Prices <paramref name="parts"/> of <paramref name="period"/> into a draft invoice with VAT. Billing and the tariff
+    /// comparison both go through here, so a comparison total is exactly what the invoice would say.
+    /// The invoice number is drawn through <c>nextNumber</c> only once every amount is known, so a refused invoice burns none.
+    /// </summary>
+    private async Task<(Invoice Invoice, decimal ConsumptionKwh)> PriceAsync(
+        Contract contract, BillingPeriod period, IReadOnlyList<TariffPeriod> parts, ConsumptionBasis basis,
+        IReadOnlyList<QuarterHourValue> values, Func<CancellationToken, Task<string>> nextNumber, CancellationToken cancellationToken)
+    {
+        var (energy, consumption) = basis switch
         {
             MeterReadings readings => EnergyFromReadings(readings, period, parts),
             IntervalData => EnergyFromIntervals(
-                await meterData.GetQuarterHoursAsync(contract.MarketLocationId, period, cancellationToken),
+                values,
                 parts.Any(p => p.Tariff.Type == TariffType.Dynamic) ? await spotPrices.GetHourlyPricesAsync(period, cancellationToken) : [],
                 period,
                 parts),
-            _ => throw new ArgumentException($"Unknown consumption basis {request.Consumption?.GetType().Name}.", nameof(request)),
+            _ => throw new ArgumentException($"Unknown consumption basis {basis?.GetType().Name}.", nameof(basis)),
         };
         var rates = await store.GetLeviesAsync(period, cancellationToken);
         var levies = BusinessRule(() => LevyCalculator.Calculate(period, consumption.Result, rates));
 
-        var invoice = new Invoice(await store.NextInvoiceNumberAsync(cancellationToken), contract, period);
+        var invoice = new Invoice(await nextNumber(cancellationToken), contract, period);
         foreach (var part in parts)
         {
             var tariff = part.Tariff;
@@ -76,11 +159,7 @@ public sealed partial class BillingService(
         }
 
         invoice.ApplyVat(contract.VatRate);
-        invoice.Issue(GermanCalendar.DayOf(time.GetUtcNow()));
-        await store.AddInvoiceAsync(invoice, cancellationToken);
-
-        LogBilled(invoice.InvoiceNumber, contract.ContractNumber, period.Start, period.End, consumption.Result, invoice.GrossTotal.Amount, invoice.Currency);
-        return invoice;
+        return (invoice, consumption.Result);
     }
 
     /// <summary>Cancels an issued invoice (Storno): saves a credit note that reverses every line, and marks the invoice cancelled.</summary>
@@ -318,6 +397,9 @@ public sealed partial class BillingService(
             throw new BillingException(ex.Message, ex);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Compared tariffs for customer {CustomerId}, {PeriodStart} to {PeriodEnd}, against {DynamicTariff}: {ContractCount} contracts")]
+    private partial void LogCompared(Guid customerId, DateOnly periodStart, DateOnly periodEnd, string dynamicTariff, int contractCount);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Cancelled invoice {InvoiceNumber} with credit note {CreditNoteNumber}: {GrossTotal} {Currency} gross")]
     private partial void LogCancelled(string invoiceNumber, string creditNoteNumber, decimal grossTotal, string currency);

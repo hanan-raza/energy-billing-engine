@@ -27,8 +27,36 @@ internal sealed class InMemoryBillingStore : IBillingStore
     public Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Invoices.SingleOrDefault(i => i.Id == id));
 
+    /// <summary>Customers by key; add them with <see cref="AddCustomer"/>.</summary>
+    public Dictionary<Guid, Customer> Customers { get; } = [];
+
+    public List<Tariff> Tariffs { get; } = [];
+
+    /// <summary>Adds the customer and its contracts under a new key, which the test uses for lookups.</summary>
+    public Guid AddCustomer(Customer customer)
+    {
+        var id = Guid.NewGuid();
+        Customers.Add(id, customer);
+        Contracts.AddRange(customer.Contracts);
+        return id;
+    }
+
+    /// <summary>Adds the tariff under a new key.</summary>
+    public Guid AddTariff(Tariff tariff)
+    {
+        typeof(Tariff).GetProperty(nameof(Tariff.Id))!.SetValue(tariff, Guid.NewGuid());
+        Tariffs.Add(tariff);
+        return tariff.Id;
+    }
+
     public Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken) =>
-        Task.FromResult<Customer?>(null);
+        Task.FromResult(Customers.GetValueOrDefault(id));
+
+    public Task<IReadOnlyList<Contract>> GetContractsAsync(Guid customerId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Contract>>(Customers.TryGetValue(customerId, out var customer) ? customer.Contracts : []);
+
+    public Task<Tariff?> FindTariffAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(Tariffs.SingleOrDefault(t => t.Id == id));
 
     public Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken) =>
         Task.FromResult($"R-{++_lastNumber:D10}");

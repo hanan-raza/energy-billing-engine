@@ -20,6 +20,12 @@ public interface IBillingStore
     /// <summary>The customer, or <c>null</c>.</summary>
     Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>All contracts of the customer, including ended ones, each loaded like <see cref="FindContractAsync"/>.</summary>
+    Task<IReadOnlyList<Contract>> GetContractsAsync(Guid customerId, CancellationToken cancellationToken);
+
+    /// <summary>The tariff with its time-of-use bands, or <c>null</c>.</summary>
+    Task<Tariff?> FindTariffAsync(Guid id, CancellationToken cancellationToken);
+
     /// <summary>The next unused invoice number (Rechnungsnummer); numbers are never reused.</summary>
     Task<string> NextInvoiceNumberAsync(CancellationToken cancellationToken);
 
