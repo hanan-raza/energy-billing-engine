@@ -4,6 +4,8 @@ using System.Text.Json;
 using EnergyBillingEngine.Domain;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
 namespace EnergyBillingEngine.Tests.Integration;
@@ -29,6 +31,11 @@ public abstract class ApiTestBase : IntegrationTestBase, IDisposable
     }
 
     protected HttpClient Client { get; }
+
+    /// <summary>A client of the same API with some services replaced, e.g. fixed 15-minute values instead of meter-data-service.</summary>
+    /// <remarks>The caller disposes the client; the factory it comes from is disposed with this test.</remarks>
+    protected HttpClient CreateClient(Action<IServiceCollection> replaceServices) =>
+        _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(replaceServices)).CreateClient();
 
     public void Dispose()
     {
