@@ -4,7 +4,7 @@
 
 ![CI](https://github.com/hanan-raza/energy-billing-engine/actions/workflows/ci.yml/badge.svg)
 
-> **Status: in development.** The domain model and the database schema on SQL Server and Oracle exist; billing logic, PDF invoices and the APIs follow step by step. Every section below marks what is built and what is planned.
+Bills electricity customers from meter readings or 15-minute values, explains every amount as a calculation tree, prints PDF invoices, cancels them by credit note (Storno), and compares fixed with dynamic tariffs: the same code and the same results on SQL Server and Oracle.
 
 ---
 
@@ -20,7 +20,6 @@ This engine implements billing for electricity customers: from consumption to a 
 
 ## Features
 
-Built:
 - Domain model: `Customer`, `Contract` (one supply contract per market location at a time), `Tariff` with base price, energy price and time-of-use bands (e.g. a night rate across midnight), `Levy` rates with validity, `BillingPeriod`, `Invoice`, `InvoiceLine`
 - `Money` value object: `decimal` + ISO 4217 currency, refuses to mix currencies, commercial rounding to cents
 - Precision rules shared by domain and database: prices 6 decimals, quantities 5, amounts 2; values with more places are refused instead of silently rounded
@@ -78,36 +77,94 @@ Invoice R-0000000001, gross total = 156.00 EUR [Net total + VAT]
 
 ## Architecture
 
-Today:
-
 ```mermaid
 graph TD
-    A[Api] --> C[Infrastructure]
-    C --> D[BillingDbContext EF Core]
-    D -- BillingEngine:Database --> E[(SQL Server)]
-    D -- BillingEngine:Database --> F[(Oracle)]
-    M1[Migrations.SqlServer] -.-> C
-    M2[Migrations.Oracle] -.-> C
-    C --> B[Domain]
-    A --> B
-    A --> S[Application: BillingService]
-    S --> B
-    S -.-> MD[meter-data-service HTTP]
-    B --- B1[Customer / Contract]
-    B --- B2[Tariff / TimeOfUseBand]
-    B --- B3[Levy]
-    B --- B4[Invoice / InvoiceLine]
-    B --- B6[PeriodSplitter / LevyCalculator / VatEngine]
-    B --- B5[Money / BillingPeriod / Precision]
+    Client[HTTP client] -->|REST| ApiLayer
+
+    subgraph ApiLayer[Api]
+        IC[InvoicesController<br/>bill, read, PDF, cancel]
+        EC[ExplainController<br/>explain my bill]
+        TC[TariffComparisonController]
+    end
+
+    subgraph AppLayer[Application]
+        BS[BillingService<br/>BillAsync, CancelAsync, CompareTariffsAsync]
+        DT[DynamicTariffCalculator]
+        P1[[IBillingStore]]
+        P2[[IMeterDataSource]]
+        P3[[ISpotPriceSource]]
+        P4[[IInvoicePdfRenderer]]
+    end
+
+    subgraph DomainLayer[Domain, no dependencies]
+        D1[Customer, Contract, Tariff, Levy]
+        D2[PeriodSplitter, ProRata, LevyCalculator, VatEngine]
+        D3[Invoice, InvoiceLine, CalculationNode]
+        D4[Money, BillingPeriod, Precision, GermanCalendar]
+    end
+
+    subgraph InfraLayer[Infrastructure]
+        EF[EfBillingStore<br/>BillingDbContext]
+        MC[MeterDataServiceClient]
+        SP[SyntheticSpotPriceSource]
+        PDF[InvoicePdfRenderer<br/>QuestPDF]
+    end
+
+    IC --> BS
+    TC --> BS
+    IC --> P4
+    EC --> P1
+    BS --> DT
+    BS --> P1
+    BS --> P2
+    BS --> P3
+    BS --> D2
+    BS --> D3
+    D2 --> D1
+    D2 --> D4
+    D3 --> D4
+
+    P1 -. implemented by .-> EF
+    P2 -. implemented by .-> MC
+    P3 -. implemented by .-> SP
+    P4 -. implemented by .-> PDF
+
+    EF -->|BillingEngine:Database| SQL[(SQL Server)]
+    EF -->|BillingEngine:Database| ORA[(Oracle)]
+    M1[Migrations.SqlServer] -.-> SQL
+    M2[Migrations.Oracle] -.-> ORA
+    MC -->|15-minute values, HTTP| MDS[meter-data-service]
 ```
 
-- **Domain** holds the rules and has no dependencies: a contract needs a valid MaLo-ID, two contracts can't supply the same market location at once, time-of-use bands can't overlap, an invoice period must overlap the contract, and every line amount is quantity × unit price rounded to cents once.
-- **Infrastructure** maps the model to SQL Server or Oracle; `UseBillingStore` is the one place that picks the provider. `Precision` is the single source for decimal places, used by both the domain checks and the column definitions.
-- **Migrations.SqlServer / Migrations.Oracle** hold each provider's migrations. Migrations are provider-specific SQL, so one set cannot serve both databases.
-- **Application** holds the `BillingService` and the two ports it needs: `IBillingStore` (EF Core) and `IMeterDataSource` (HTTP client for meter-data-service, fetched in 31-day chunks).
-- **Api** wires the database, the meter-data client and the service, and exposes billing and explanation over REST. `BillingException` becomes 422 with the business reason.
+- **Domain** holds the rules and has no dependencies. A contract needs a valid MaLo-ID, and two contracts can't supply the same market location at once. Time-of-use bands can't overlap. An invoice period must overlap the contract, and every line amount is quantity × unit price, rounded to cents once. The pro-rata splitter, levy calculator and VAT engine are pure functions of these types, and every invoice line carries its `CalculationNode` tree.
+- **Application** holds the `BillingService` with its three use cases (bill, cancel, compare tariffs), the `DynamicTariffCalculator`, and four ports:
+  - `IBillingStore`: persistence.
+  - `IMeterDataSource`: the 15-minute values.
+  - `ISpotPriceSource`: day-ahead prices.
+  - `IInvoicePdfRenderer`: PDF output.
 
-Billing pipeline: `BillingService` → `PeriodSplitter` (pro rata) → consumption (readings or 15-minute values) → base price and energy lines per part → `LevyCalculator` → VAT line → save. Every line is created with its calculation tree. The PDF is rendered on request from the saved invoice.
+  The comparison prices drafts through the same code as `BillAsync` and never saves them.
+- **Infrastructure** implements the ports:
+  - The EF Core store on SQL Server or Oracle. `UseBillingStore` is the one place that picks the provider, and `Precision` is the single source for decimal places in both the domain checks and the column definitions.
+  - The meter-data-service HTTP client, which fetches in 31-day chunks.
+  - The deterministic synthetic spot prices.
+  - The QuestPDF renderer.
+- **Migrations.SqlServer / Migrations.Oracle** hold each provider's migrations. Migrations are provider-specific SQL, so one set cannot serve both databases.
+- **Api** wires everything from configuration and exposes the REST endpoints. `BillingException` becomes 422 with the business reason, and status conflicts become 409. The explain endpoint reads the stored tree from the store and never calls the billing service, so an old invoice is explained exactly as it was billed.
+
+**Billing pipeline:**
+1. `PeriodSplitter` splits the period pro rata at every tariff change.
+2. Consumption comes from two readings, or from 15-minute values priced per time-of-use band or at the spot price.
+3. Base price and energy lines are created for each part.
+4. `LevyCalculator` adds the levy lines.
+5. The VAT line is added on the net total.
+6. A number is drawn from a sequence and the invoice is saved.
+
+Every line is created with its calculation tree.
+
+**Other flows:**
+- **Cancel:** creates a credit note that mirrors every line and frees the period for a corrected invoice.
+- **PDF:** rendered on request from the saved invoice.
 
 ---
 
@@ -131,6 +188,8 @@ export BillingEngine__Database=Oracle
 export ConnectionStrings__Billing="User Id=billing;Password=Billing_Dev_2026!;Data Source=localhost:1521/FREEPDB1"
 dotnet dotnet-ef database update --project src/EnergyBillingEngine.Migrations.Oracle --startup-project src/EnergyBillingEngine.Api
 ```
+
+In PowerShell, set the two variables with `$env:BillingEngine__Database = "Oracle"` and `$env:ConnectionStrings__Billing = "..."`. Both databases can run side by side: `docker compose --profile sqlserver --profile oracle up -d`. The tests don't need these containers, because Testcontainers starts its own.
 
 The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `http://localhost:5227/`) for interval billing. Start it with `dotnet run --project src/EnergyBillingEngine.Api` (http://localhost:5063). There is no contract API yet, so contracts and tariffs are created in the database for now (the integration tests show how).
 
@@ -171,31 +230,59 @@ Every node has the same shape; plain inputs (prices, readings, days) have no `fo
 
 ## Domain Glossary
 
+Every German term in the code's XML comments is listed here, grouped by topic.
+
 | German | English | Explanation |
 |--------|---------|-------------|
+| **Parties and contracts** | | |
+| Lieferant | Supplier | The company that sells the energy and issues the invoice; printed as issuer on the PDF |
 | Endkunde / Letztverbraucher | End customer | The person or company that is supplied and invoiced |
-| Liefervertrag | Supply contract | Contract to supply one market location under one tariff |
+| Kundennummer | Customer number | The supplier's business key for a customer; unique |
+| Liefervertrag | Supply contract | Contract to supply one market location; its tariff can change over time |
+| Vertragsnummer | Contract number | Business key of a contract, used in the API (`V-2001`) |
+| Marktlokation (MaLo) / Marktlokations-ID | Market location / MaLo-ID | Where energy is billed; 11-digit ID with check digit |
 | Lieferbeginn / Lieferende | Start / end of supply | First and last day a contract supplies the market location |
-| Marktlokation (MaLo) | Market location | Where energy is billed; 11-digit ID with check digit |
+| Kündigung / Auszug / Lieferantenwechsel | Termination / move-out / change of supplier | The usual reasons a contract ends; billing is clipped to the supplied days |
+| **Tariffs and prices** | | |
+| Stromtarif | Electricity tariff | A named price sheet: base price, energy price, optional time-of-use bands |
+| Tarifart | Tariff type | Fixed price or dynamic |
+| Festpreistarif | Fixed-price tariff | One energy price per kWh (optionally per time-of-use band) for the whole validity |
 | Grundpreis | Base price / standing charge | Fixed amount per year, independent of consumption, billed pro rata per day |
 | Arbeitspreis | Energy price | Price per kWh consumed |
-| Hochtarif / Niedertarif (HT/NT) | Peak / off-peak rate | Time-of-use bands with different energy prices |
-| Netzentgelt | Network fee | Fee for using the grid, charged by the grid operator |
+| Hochtarif / Niedertarif (HT/NT), Zeitzone | Peak / off-peak rate, time-of-use band | Hours of the day with their own energy price, e.g. a night rate across midnight |
+| Preisanpassung / Tarifwechsel | Price change / tariff change | A new tariff for a contract from a given day; the billing period is split there |
+| Dynamischer Stromtarif | Dynamic tariff | Energy price follows the exchange price hour by hour; suppliers must offer one (§41a EnWG) |
+| Day-Ahead-Börsenstrompreis | Day-ahead spot price | Price per MWh for each hour of the next day, set by the power exchange auction; can be negative |
+| Aufschlag | Markup | The supplier's fixed price per kWh on top of the spot price |
+| Tarifvergleich | Tariff comparison | The same consumption priced under two tariffs, to show which is cheaper |
+| **Levies, fees and taxes** | | |
+| Umlage / Abgabe / Entgelt | Levy / charge / fee | Statutory amounts per kWh added to the energy price, each shown as its own line |
+| Netzentgelt | Network fee | Fee for using the grid, charged by the grid operator (here its energy component) |
 | Konzessionsabgabe | Concession (franchise) fee | Fee paid to the municipality for using public roads |
 | Stromsteuer | Electricity tax | Tax per kWh |
 | KWKG-Umlage | CHP surcharge | Levy funding combined heat and power plants |
 | Offshore-Netzumlage | Offshore grid surcharge | Levy funding offshore wind grid connections |
 | EEG-Umlage | Renewable energy surcharge | Levy that funded renewable feed-in; zero since 1 July 2022, kept for older periods |
+| Umsatzsteuer / Umsatzsteuersatz | VAT / VAT rate | Value added tax on the net total, set per contract |
+| Regelsteuersatz / ermäßigter Steuersatz | Standard / reduced rate | 19 % / 7 % |
+| **Billing** | | |
 | Abrechnungszeitraum | Billing period | The billed calendar days, both ends included |
-| Rechnungsposition | Invoice line | One line: quantity × unit price = amount |
+| Zählerstandsabrechnung | Meter-reading billing | Consumption = end reading − start reading, shared out by days |
+| Lastgangabrechnung | Interval billing | Billing from the 15-minute values (load profile) of the market location |
+| Verbrauchsabgrenzung | Consumption apportionment | Assigning one reading pair's consumption to the parts of a period, here by days |
+| Zeitanteilige Aufteilung | Pro-rata split | Sharing a quantity out by days so the parts add up exactly |
 | Kaufmännisches Runden | Commercial rounding | Half away from zero (0.125 → 0.13); what invoices use |
 | Jahresverbrauchsabrechnung | Annual consumption invoice | Yearly settlement based on actual consumption vs. advance payments |
 | Abschlag | Advance payment | Monthly instalment paid before the annual settlement |
+| **Invoices** | | |
+| Rechnung / Rechnungsnummer | Invoice / invoice number | The billing document; numbers come from a database sequence (`R-0000000001`) |
+| Rechnungsdatum | Invoice date | The German calendar day the invoice was issued |
+| Belegart | Document type | Invoice or credit note |
+| Rechnungsposition / Positionsnummer | Invoice line / line number | One line: quantity × unit price = amount, numbered from 1 |
+| Rechnungsbetrag brutto / Bruttobetrag | Gross total | Net total plus VAT; what the customer pays |
+| Rechnungsstatus: Entwurf, gestellt, storniert | Invoice status: draft, issued, cancelled | Only drafts can change; issued invoices are final |
 | Storno | Cancellation / reversal | Formal correction of an already-issued invoice |
-| Dynamischer Stromtarif | Dynamic tariff | Energy price follows the exchange price hour by hour; suppliers must offer one (§41a EnWG) |
-| Day-Ahead-Börsenstrompreis | Day-ahead spot price | Price per MWh for each hour of the next day, set by the power exchange auction; can be negative |
-| Aufschlag | Markup | The supplier's fixed price per kWh on top of the spot price |
-| Tarifvergleich | Tariff comparison | The same consumption priced under two tariffs, to show which is cheaper |
+| Stornorechnung (often called Gutschrift) | Credit note | The cancelling document: every line of the original with the opposite sign |
 
 ---
 
@@ -207,7 +294,7 @@ dotnet test --filter Category!=Integration     # unit tests only
 dotnet test --filter Database=Oracle           # integration tests of one database
 ```
 
-Unit tests (313, no database needed):
+Unit tests (324, no database needed):
 - `Money`: exact decimal arithmetic, currency mismatch refused, commercial vs. banker's rounding, why invoices round per line (three lines of 0.005 EUR print 0.03, not 0.02)
 - `BillingPeriod`: inclusive days, leap years, months with a clock change still count calendar days
 - `Tariff`: night band across midnight, adjacent vs. overlapping bands, currency and precision checks
@@ -288,6 +375,7 @@ Further decisions in short:
 
 ## Roadmap / Next Steps
 
+- Contract and tariff API: today customers, contracts and tariffs are created in the database (the integration tests show how)
 - Tariff comparison without a chosen tariff: compare against every dynamic tariff on offer and rank them; a golden master for a dynamic invoice
 - Quarter-hour spot prices: the European day-ahead auction moved from hourly to 15-minute prices in October 2025; `SpotPrice` would gain a duration
 - Later: SEPA direct debit XML, gas billing, MSCONS-driven billing via [edifact-energy-parser](https://github.com/hanan-raza/edifact-energy-parser) and [meter-data-service](https://github.com/hanan-raza/meter-data-service)
@@ -296,4 +384,4 @@ Further decisions in short:
 
 ## Kurzfassung auf Deutsch
 
-Diese Billing-Engine berechnet Energierechnungen für Endkunden nach den typischen Strukturen des deutschen Energiemarkts: Grundpreis, Arbeitspreis, Netzentgelt, Konzessionsabgabe, Steuern und Umlagen. Das Projekt ist im Aufbau; vorhanden sind das Domänenmodell (Kunde, Liefervertrag, Tarif mit HT/NT-Zeitzonen, Umlagen, Rechnung) und das Datenbankschema für SQL Server und Oracle, per Konfiguration wählbar. Geldbeträge sind ein eigener Werttyp mit Währung, der Währungen nicht vermischt und kaufmännisch auf Cent rundet, und zwar einmal pro Rechnungsposition. Preise mit mehr als sechs Nachkommastellen werden abgelehnt statt still von der Datenbank gerundet. Ein Abrechnungszeitraum wird bei jeder Preisänderung tagesgenau in Teilzeiträume zerlegt, auch über die Zeitumstellung hinweg. Umlagen und Abgaben werden einzeln ausgewiesen, und die Mehrwertsteuer (19 % oder 7 %, je Vertrag) wird einmal auf die Nettosumme berechnet. Der Abrechnungsservice erstellt und speichert Rechnungen aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, inklusive HT/NT-Preisen. Jede Rechnungsposition speichert ihren Berechnungsbaum (Eingaben, Formel, Ergebnis) bis hinunter zu Preisen, Zählerständen und Tagen, damit Kunden ihre Rechnung nachvollziehen können. Über die REST-API werden Rechnungen erstellt und mit GET /api/billing/invoices/{id}/explain Schritt für Schritt erklärt. Rechnungen werden mit QuestPDF als PDF ausgegeben, mit Positionstabelle, Summen und Umsatzsteuer-Ausweis. Dynamische Tarife werden aus Viertelstundenwerten mit dem stündlichen Day-Ahead-Börsenpreis plus festem Aufschlag abgerechnet; die Börsenpreise liefert vorerst ein deterministischer synthetischer Generator. Ein Tarifvergleich (GET /api/billing/customers/{id}/tariff-comparison) rechnet denselben Verbrauch mit dem Festpreistarif und einem dynamischen Tarif durch denselben Code wie die Rechnung und zeigt die Ersparnis in Euro und Prozent. Ausgestellte Rechnungen werden nie geändert, sondern storniert: POST /api/billing/invoices/{id}/cancel erzeugt eine Stornorechnung mit allen Positionen negiert, danach kann der Zeitraum neu abgerechnet werden. Integrationstests laufen über Testcontainers gegen echte SQL-Server- und Oracle-Container und prüfen, dass beide Datenbanken dieselben Werte zurückliefern.
+Diese Billing-Engine erstellt Stromrechnungen für Endkunden aus zwei Zählerständen oder aus den Viertelstundenwerten des meter-data-service, mit Grundpreis, Arbeitspreis (auch HT/NT), Netzentgelt, Konzessionsabgabe, Stromsteuer, Umlagen und Umsatzsteuer. Ein Abrechnungszeitraum wird bei jeder Preisanpassung tagesgenau zerlegt, auch über die Zeitumstellung mit 23- und 25-Stunden-Tagen hinweg. Geldbeträge sind ein eigener Werttyp mit `decimal`, der kaufmännisch einmal pro Position rundet; Werte mit zu vielen Nachkommastellen werden abgelehnt statt von der Datenbank still gerundet. Jede Rechnungsposition speichert ihren Berechnungsbaum bis hinunter zu Preisen, Zählerständen und Tagen, und GET /api/billing/invoices/{id}/explain erklärt die Rechnung Schritt für Schritt. Rechnungen werden mit QuestPDF als PDF ausgegeben und nie geändert, sondern per Stornorechnung storniert, danach kann der Zeitraum neu abgerechnet werden. Dynamische Tarife (§41a EnWG) werden mit dem stündlichen Day-Ahead-Preis plus Aufschlag abgerechnet, und ein Tarifvergleich rechnet denselben Verbrauch durch denselben Code wie die Rechnung mit Festpreis- und dynamischem Tarif. SQL Server und Oracle sind per Konfiguration wählbar, jeweils mit eigenen EF-Core-Migrationen. Integrationstests und Golden-Master-Tests laufen mit Testcontainers gegen beide Datenbanken und liefern dieselben Rechnungen auf den Cent genau.
