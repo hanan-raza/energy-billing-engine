@@ -255,7 +255,14 @@ Every number in the snapshots was recomputed by hand before they were committed.
 
 ## Design Decisions
 
-Recorded in `docs/adr/` as the billing logic grows (planned: dual database provider, QuestPDF, calculation tree). Decisions made so far:
+The main decisions have their own records in `docs/adr/`:
+- [ADR 001: SQL Server and Oracle with one model](docs/adr/001-dual-database-provider.md): one context, provider by configuration, one migrations assembly per provider, both tested on every change
+- [ADR 002: QuestPDF for invoice PDFs](docs/adr/002-questpdf-choice.md): fluent layout in C#, Community licence, no browser in the container
+- [ADR 003: Calculation tree](docs/adr/003-calculation-tree.md): every line stores how its amount was calculated, checked against the bill and never recomputed
+
+[Oracle notes](docs/oracle-notes.md) lists the Oracle EF Core problems we hit (text dates, `NVARCHAR2(2000)`, `''` = `NULL`, quoted identifiers, sequence SQL) and the fixes.
+
+Further decisions in short:
 
 - **Commercial rounding, once per line.** German invoices round half away from zero, and each line is rounded when it is created, so the sum of the printed lines always equals the printed total. Banker's rounding is available explicitly.
 - **Refuse, don't round silently.** Prices with more than 6 decimals or quantities with more than 5 are rejected by the domain, because SQL Server would round them on insert and the stored line would no longer match its amount.
