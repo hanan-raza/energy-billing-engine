@@ -294,7 +294,7 @@ dotnet test --filter Category!=Integration     # unit tests only
 dotnet test --filter Database=Oracle           # integration tests of one database
 ```
 
-Unit tests (324, no database needed):
+Unit tests (329, no database needed):
 - `Money`: exact decimal arithmetic, currency mismatch refused, commercial vs. banker's rounding, why invoices round per line (three lines of 0.005 EUR print 0.03, not 0.02)
 - `BillingPeriod`: inclusive days, leap years, months with a clock change still count calendar days
 - `Tariff`: night band across midnight, adjacent vs. overlapping bands, currency and precision checks
@@ -314,6 +314,7 @@ Unit tests (324, no database needed):
 - `GermanCalendar`: days of 23, 24 and 25 hours, winter and summer offsets, the German date of an instant (22:30 UTC on 31 March is 1 April)
 - `Invoice` status and Storno: Draft, then Issued with its date, then Cancelled; only a complete invoice is issued; the credit note reverses every line (quantity negated, same unit price, amount exactly negated, also for half cents) and the totals, keeps the calculation tree of the original down to its inputs, and is dated no earlier than the invoice; drafts, cancelled invoices and credit notes cannot be cancelled; the billing service dates invoices by the German day, frees a cancelled period for a corrected invoice, and draws no number for a refused cancellation
 - `Invoice`: line amounts rounded once, net total = sum of printed lines, prices/quantities with too many places refused, period must overlap the contract
+- `decimal` only: a reflection check fails if any field, property, parameter or return type in Domain, Application or the spot price generator uses `double`, `float` or `Half`, including inside generics and arrays (a self-test proves it would catch one). The PDF renderer is exempt, because QuestPDF sizes are `float` and it only prints amounts that were already calculated
 - Database model, for SQL Server and Oracle: column types (`decimal(18,6)` prices, `decimal(18,2)` amounts, `date`/`DATE` for days, `char(3)` currencies), unique business keys, and a check that each provider's migrations match the model
 
 Integration tests (30 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
