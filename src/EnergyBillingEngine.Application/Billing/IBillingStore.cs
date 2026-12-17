@@ -17,6 +17,9 @@ public interface IBillingStore
     /// <summary>The invoice with its lines, its contract and, for a credit note, the cancelled invoice (without lines), or <c>null</c>.</summary>
     Task<Invoice?> FindInvoiceAsync(Guid id, CancellationToken cancellationToken);
 
+    /// <summary>All customers with their contracts (without tariffs), ordered by name and customer number.</summary>
+    Task<IReadOnlyList<Customer>> GetCustomersAsync(CancellationToken cancellationToken);
+
     /// <summary>The customer, or <c>null</c>.</summary>
     Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken);
 

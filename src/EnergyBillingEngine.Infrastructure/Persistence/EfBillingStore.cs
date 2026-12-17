@@ -44,6 +44,14 @@ internal sealed class EfBillingStore(BillingDbContext db) : IBillingStore
             .AsSplitQuery()
             .SingleOrDefaultAsync(i => i.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<Customer>> GetCustomersAsync(CancellationToken cancellationToken) =>
+        await db.Customers
+            .AsNoTracking()
+            .Include(c => c.Contracts)
+            .OrderBy(c => c.Name).ThenBy(c => c.CustomerNumber)
+            .AsSplitQuery()
+            .ToListAsync(cancellationToken);
+
     public Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken) =>
         db.Customers.SingleOrDefaultAsync(c => c.Id == id, cancellationToken);
 

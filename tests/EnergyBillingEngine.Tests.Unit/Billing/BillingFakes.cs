@@ -49,6 +49,9 @@ internal sealed class InMemoryBillingStore : IBillingStore
         return tariff.Id;
     }
 
+    public Task<IReadOnlyList<Customer>> GetCustomersAsync(CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Customer>>([.. Customers.Values.OrderBy(c => c.Name).ThenBy(c => c.CustomerNumber)]);
+
     public Task<Customer?> FindCustomerAsync(Guid id, CancellationToken cancellationToken) =>
         Task.FromResult(Customers.GetValueOrDefault(id));
 

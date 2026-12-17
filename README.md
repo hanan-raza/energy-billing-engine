@@ -85,6 +85,7 @@ graph TD
         IC[InvoicesController<br/>bill, read, PDF, cancel]
         EC[ExplainController<br/>explain my bill]
         TC[TariffComparisonController]
+        CC[CustomersController<br/>customers, contracts]
     end
 
     subgraph AppLayer[Application]
@@ -114,6 +115,7 @@ graph TD
     TC --> BS
     IC --> P4
     EC --> P1
+    CC --> P1
     BS --> DT
     BS --> P1
     BS --> P2
@@ -191,7 +193,7 @@ dotnet dotnet-ef database update --project src/EnergyBillingEngine.Migrations.Or
 
 In PowerShell, set the two variables with `$env:BillingEngine__Database = "Oracle"` and `$env:ConnectionStrings__Billing = "..."`. Both databases can run side by side: `docker compose --profile sqlserver --profile oracle up -d`. The tests don't need these containers, because Testcontainers starts its own.
 
-The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `http://localhost:5227/`) for interval billing. Start it with `dotnet run --project src/EnergyBillingEngine.Api` (http://localhost:5063). There is no contract API yet, so contracts and tariffs are created in the database for now (the integration tests show how).
+The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `http://localhost:5227/`) for interval billing. Start it with `dotnet run --project src/EnergyBillingEngine.Api` (http://localhost:5063). Customers and contracts can be read over the API, but not yet created: for now they are created in the database (the integration tests show how).
 
 | Method | Path | What it does |
 |--------|------|--------------|
@@ -200,6 +202,9 @@ The API reads the same two settings, plus `MeterDataService:BaseUrl` (default `h
 | `GET` | `/api/billing/invoices/{id}/explain` | "Explain my bill": the calculation tree (409 for invoices created before trees were recorded) |
 | `GET` | `/api/billing/invoices/{id}/pdf` | The invoice as an A4 PDF, named after the invoice number (409 for invoices without a VAT line) |
 | `POST` | `/api/billing/invoices/{id}/cancel` | Cancels an issued invoice (Storno) and returns the credit note (201 + `Location`; 409 if already cancelled, a draft or itself a credit note) |
+| `GET` | `/api/billing/customers` | All customers by name, with their market locations, the number of contracts and how many supply today (German calendar day) |
+| `GET` | `/api/billing/customers/{id}` | One customer (404 if unknown) |
+| `GET` | `/api/billing/customers/{id}/contracts` | The customer's contracts in start order: dates, active today, the tariff in effect today and its type, VAT rate (404 if unknown; an empty list for a customer without contracts) |
 | `GET` | `/api/billing/customers/{id}/tariff-comparison?periodStart=&periodEnd=&dynamicTariffId=` | Fixed vs. dynamic tariff gross totals, saving (positive = dynamic cheaper) and percentage; saves nothing (404 unknown customer; 422 if the tariff is not dynamic, the contract is dynamic already or data is missing) |
 
 A rendered invoice (one month, price change on the 16th, five levies):
@@ -294,7 +299,7 @@ dotnet test --filter Category!=Integration     # unit tests only
 dotnet test --filter Database=Oracle           # integration tests of one database
 ```
 
-Unit tests (329, no database needed):
+Unit tests (336, no database needed):
 - `Money`: exact decimal arithmetic, currency mismatch refused, commercial vs. banker's rounding, why invoices round per line (three lines of 0.005 EUR print 0.03, not 0.02)
 - `BillingPeriod`: inclusive days, leap years, months with a clock change still count calendar days
 - `Tariff`: night band across midnight, adjacent vs. overlapping bands, currency and precision checks
@@ -317,7 +322,7 @@ Unit tests (329, no database needed):
 - `decimal` only: a reflection check fails if any field, property, parameter or return type in Domain, Application or the spot price generator uses `double`, `float` or `Half`, including inside generics and arrays (a self-test proves it would catch one). The PDF renderer is exempt, because QuestPDF sizes are `float` and it only prints amounts that were already calculated
 - Database model, for SQL Server and Oracle: column types (`decimal(18,6)` prices, `decimal(18,2)` amounts, `date`/`DATE` for days, `char(3)` currencies), unique business keys, and a check that each provider's migrations match the model
 
-Integration tests (30 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
+Integration tests (35 per database, Testcontainers with the same images as `docker-compose.yml`): each test class is written once and runs against both databases. They apply the real migrations, then write with one context and read back with another:
 - a customer reads back unchanged, including non-ASCII names
 - duplicate customer numbers are refused by the unique index
 - a full invoice (tariff with a night band across midnight, contract, lines) reads back with all six price decimals, the dates and the times of day
@@ -328,6 +333,10 @@ Integration tests (30 per database, Testcontainers with the same images as `dock
 - end to end through the real API (`WebApplicationFactory`): create an invoice with POST, follow `Location`, explain it; the root is the gross total (156.00 EUR) with net total and VAT below, line labels down to the meter readings; no label contains a technical key; plain inputs have no formula; 404 for unknown invoices, 409 for invoices without trees, 400 for bad requests, 422 for unknown contracts and double billing
 - PDF download through the API: `application/pdf`, file named after the invoice number, the printed totals read back from the database invoice; 409 for an invoice without its VAT line, 404 as problem details
 - Storno through the API: the credit note (201, `Location`) has every line and total negated in the database (net -107.69, VAT -20.46, gross -128.15 EUR), the invoice is `Cancelled`, the credit note reads back and prints as "CREDIT NOTE … Cancels invoice R-…"; a second cancel and cancelling a credit note give 409 and no second credit note; a cancelled period can be billed again; 404 for unknown invoices
+- customers and contracts through the API, with the clock at 22:30 UTC on 31 March, which is already 1 April in Germany:
+  - The list shows each customer's market locations once and counts as active the contracts that supply on the German day, including one starting on 1 April but not one that ended the year before. A customer without contracts shows zero.
+  - Contracts come in start order with their dates and VAT rate. A price change on 1 April already shows as today's tariff.
+  - An unknown customer gives 404 for both reads.
 - tariff comparison through the API, with customer, contract and tariffs from the database and fixed 15-minute values and spot prices: the JSON has both totals, saving, percentage and the per-contract breakdown (11.53 vs. 9.25 EUR); 404 for an unknown customer, 400 for a missing tariff or reversed period, 422 against a fixed tariff
 
 CI runs one leg per database; unit tests run in both.
@@ -376,7 +385,7 @@ Further decisions in short:
 
 ## Roadmap / Next Steps
 
-- Contract and tariff API: today customers, contracts and tariffs are created in the database (the integration tests show how)
+- Writing customers, contracts and tariffs over the API. They can be read already; today they are created in the database (the integration tests show how)
 - Tariff comparison without a chosen tariff: compare against every dynamic tariff on offer and rank them; a golden master for a dynamic invoice
 - Quarter-hour spot prices: the European day-ahead auction moved from hourly to 15-minute prices in October 2025; `SpotPrice` would gain a duration
 - Later: SEPA direct debit XML, gas billing, MSCONS-driven billing via [edifact-energy-parser](https://github.com/hanan-raza/edifact-energy-parser) and [meter-data-service](https://github.com/hanan-raza/meter-data-service)

@@ -18,6 +18,23 @@ public sealed class ContractTariffHistoryTests
         NewContract().TariffHistory.ShouldBe([new TariffChange(new DateOnly(2026, 3, 1), Basic)]);
     }
 
+    [Theory]
+    [InlineData("2026-01-15", "Basic")] // before the start of supply: the signed tariff
+    [InlineData("2026-03-01", "Basic")]
+    [InlineData("2026-12-31", "Basic")] // the day before a change
+    [InlineData("2027-01-01", "Basic 2027")] // the change takes effect at the start of its day
+    [InlineData("2027-05-31", "Basic 2027")]
+    [InlineData("2027-06-01", "Green")]
+    [InlineData("2030-01-01", "Green")]
+    public void The_tariff_on_a_day_is_the_latest_change_on_or_before_it(string day, string expected)
+    {
+        var contract = NewContract();
+        contract.ChangeTariff(new DateOnly(2027, 6, 1), Green);
+        contract.ChangeTariff(new DateOnly(2027, 1, 1), Basic2027);
+
+        contract.TariffOn(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture)).Name.ShouldBe(expected);
+    }
+
     [Fact]
     public void Changes_appear_in_date_order_whatever_order_they_were_agreed_in()
     {

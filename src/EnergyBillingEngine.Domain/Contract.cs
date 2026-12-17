@@ -102,6 +102,12 @@ public sealed class Contract
         .. _tariffChanges.OrderBy(c => c.EffectiveFrom).Select(c => new TariffChange(c.EffectiveFrom, c.Tariff)),
     ];
 
+    /// <summary>
+    /// The tariff in effect on <paramref name="day"/>: the latest change on or before that day. Before the start of
+    /// supply it is the signed tariff, after the end the last one that applied.
+    /// </summary>
+    public Tariff TariffOn(DateOnly day) => TariffHistory.LastOrDefault(c => c.EffectiveFrom <= day)?.Tariff ?? Tariff;
+
     /// <summary>Supplies under <paramref name="tariff"/> from <paramref name="effectiveFrom"/> on (Preisanpassung, Tarifwechsel).</summary>
     /// <exception cref="ArgumentException">The day is not after the start of supply, lies after its end, or already has a change.</exception>
     public ContractTariffChange ChangeTariff(DateOnly effectiveFrom, Tariff tariff)
